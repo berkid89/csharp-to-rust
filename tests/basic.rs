@@ -339,22 +339,6 @@ fn records_multiple_simple_attributes_as_metadata() {
 
 #[test]
 fn rejects_unsupported_constructs() {
-    let assignment = transpile(
-        r#"
-        public class Box {
-            public static int Set(int value) {
-                value = 1;
-                return value;
-            }
-        }
-        "#,
-    )
-    .unwrap_err();
-    assert!(
-        assignment.contains("reassignment"),
-        "expected a reassignment error, got {assignment}"
-    );
-
     let call = transpile(
         r#"
         public class Box {
@@ -393,22 +377,6 @@ fn rejects_unsupported_constructs() {
     assert!(
         arguments.contains("attribute arguments"),
         "expected an attribute error, got {arguments}"
-    );
-
-    let uninitialized = transpile(
-        r#"
-        public class Box {
-            public static int Missing() {
-                int count;
-                return count;
-            }
-        }
-        "#,
-    )
-    .unwrap_err();
-    assert!(
-        uninitialized.contains("uninitialized"),
-        "expected an uninitialized-local error, got {uninitialized}"
     );
 }
 
@@ -596,6 +564,233 @@ fn checks_return_types_and_paths_before_emitting() {
     ] {
         let source =
             format!("public class Example {{ public static int Check(bool flag) {{ {body} }} }}");
+        let error = transpile(&source).unwrap_err();
+        assert!(error.contains(message), "{body}: {error}");
+    }
+}
+
+#[test]
+fn transpiles_reassignment_uninitialized_locals_and_updates() {
+    let set = transpile(
+        "public class Box { public static int Set(int value) { value = value + 1; return value; } }",
+    )
+    .unwrap();
+    assert_eq!(
+        set,
+        "pub fn set(mut value: i32) -> i32 {\n    value = i32::wrapping_add(value, 1);\n    return value;\n}\n"
+    );
+    assert_runs("set_value", &set, "assert_eq!(set(4), 5);");
+
+    let make = transpile(
+        "public class Box { public static int Make() { int count; count = 1; return count; } }",
+    )
+    .unwrap();
+    assert_eq!(
+        make,
+        "pub fn make() -> i32 {\n    let count: i32;\n    count = 1;\n    return count;\n}\n"
+    );
+
+    let branches = transpile(
+        r#"
+        public class Box {
+            public static int Pick(bool flag) {
+                int count;
+                if (flag) {
+                    count = 2;
+                } else {
+                    count = 4;
+                }
+                return count;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    assert!(
+        branches.contains("let count: i32;"),
+        "a single assignment on each path does not need mut: {branches}"
+    );
+    assert_runs(
+        "pick_count",
+        &branches,
+        "assert_eq!(pick(true), 2); assert_eq!(pick(false), 4);",
+    );
+
+    let early = transpile(
+        r#"
+        public class Box {
+            public static int Early(bool flag) {
+                int count;
+                if (flag) {
+                    count = 3;
+                } else {
+                    return 8;
+                }
+                return count;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    assert_runs(
+        "early_assign",
+        &early,
+        "assert_eq!(early(true), 3); assert_eq!(early(false), 8);",
+    );
+
+    let take = transpile(
+        r#"
+        public class Box {
+            public static int Take(bool flag) {
+                int value;
+                if (flag && (value = 7) > 0) {
+                    return value;
+                }
+                return 0;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    let or_else = transpile(
+        r#"
+        public class Box {
+            public static int OrElse(bool flag) {
+                int value;
+                if (flag || (value = 4) == 0) {
+                    return 1;
+                }
+                return value;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    let not_and = transpile(
+        r#"
+        public class Box {
+            public static int NotAnd(bool flag) {
+                int value;
+                if (!(flag && (value = 5) > 0)) {
+                    return 0;
+                }
+                return value;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    let logic = format!("{take}{or_else}{not_and}");
+    assert_runs(
+        "assign_in_condition",
+        &logic,
+        r#"
+        assert_eq!(take(true), 7);
+        assert_eq!(take(false), 0);
+        assert_eq!(or_else(true), 1);
+        assert_eq!(or_else(false), 4);
+        assert_eq!(not_and(true), 5);
+        assert_eq!(not_and(false), 0);
+        "#,
+    );
+
+    let updates = [
+        "public static int Post(int value) { return value++ + value++; }",
+        "public static int Pre(int value) { return ++value + ++value; }",
+        "public static float Step(float value) { value++; return ++value; }",
+        "public static double Down(double value) { value--; return value; }",
+        "public static int Previous(int previous) { return previous++; }",
+        "public static bool Wrap(int max, int min) { int high = max; high++; int low = min; low--; return high == min && low == max; }",
+    ]
+    .into_iter()
+    .map(|method| {
+        transpile(&format!("public class Box {{ {method} }}")).unwrap()
+    })
+    .collect::<String>();
+    assert!(
+        updates.contains("let previous_ = previous;"),
+        "postfix of a variable named previous needs another temporary: {updates}"
+    );
+    assert_runs(
+        "updates",
+        &updates,
+        r#"
+        assert_eq!(post(1), 3);
+        assert_eq!(pre(1), 5);
+        assert_eq!(step(1.5), 3.5);
+        assert_eq!(down(4.25), 3.25);
+        assert_eq!(previous(9), 9);
+        assert!(wrap(i32::MAX, i32::MIN));
+        "#,
+    );
+
+    let chain = transpile(
+        r#"
+        public class Box {
+            public static int Chain() {
+                int x;
+                int y;
+                x = y = 4;
+                return x + y;
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(
+        chain,
+        "\
+pub fn chain() -> i32 {
+    let x: i32;
+    let y: i32;
+    x = { y = 4; y };
+    return i32::wrapping_add(x, y);
+}
+"
+    );
+    assert_runs("chain_assign", &chain, "assert_eq!(chain(), 8);");
+}
+
+#[test]
+fn rejects_unassigned_reads_and_unsupported_updates() {
+    for (body, message) in [
+        (
+            "int count; return count;",
+            "local 'count' is read before it is assigned",
+        ),
+        (
+            "int count; if (flag) { count = 1; } return count;",
+            "local 'count' is not assigned on every path",
+        ),
+        (
+            "int count; if (true) { count = 1; } return count;",
+            "local 'count' is not assigned on every path",
+        ),
+        (
+            "int count; count++; return count;",
+            "local 'count' is read before it is assigned",
+        ),
+        (
+            "int count; count += 1; return count;",
+            "compound assignment",
+        ),
+        (
+            "bool ready = true; ++ready; return value;",
+            "cannot apply '++' to bool",
+        ),
+        (
+            "value = 1.5f; return value;",
+            "cannot use float where int is required",
+        ),
+        ("value.Length = 1; return value;", "member access"),
+        (
+            "1++; return 1;",
+            "increment or decrement requires a parameter or local",
+        ),
+    ] {
+        let source = format!(
+            "public class Box {{ public static int Check(int value, bool flag) {{ {body} }} }}"
+        );
         let error = transpile(&source).unwrap_err();
         assert!(error.contains(message), "{body}: {error}");
     }

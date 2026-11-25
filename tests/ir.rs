@@ -1,4 +1,4 @@
-use csharp_to_rust::ir::{BinaryOp, ExprKind, Statement};
+use csharp_to_rust::ir::{BinaryOp, ExprKind, Statement, UpdateOp};
 use csharp_to_rust::{PrimitiveType, analyze_method, emit_rust, transpile, transpile_method};
 
 #[test]
@@ -115,10 +115,13 @@ fn analyzes_initialized_local() {
         panic!("expected a local, got {:?}", method.body()[0]);
     };
     assert_eq!(locals.len(), 1);
-    assert_eq!(locals[0].0, "weighted");
-    assert_eq!(locals[0].1.ty(), PrimitiveType::F32);
-    let ExprKind::Binary(BinaryOp::Multiply, left, right) = locals[0].1.kind() else {
-        panic!("expected a product, got {:?}", locals[0].1.kind());
+    assert_eq!(locals[0].name(), "weighted");
+    assert!(!locals[0].is_mutable());
+    assert_eq!(locals[0].primitive_type(), PrimitiveType::F32);
+    let initializer = locals[0].initializer().expect("initialized local");
+    assert_eq!(initializer.ty(), PrimitiveType::F32);
+    let ExprKind::Binary(BinaryOp::Multiply, left, right) = initializer.kind() else {
+        panic!("expected a product, got {:?}", initializer.kind());
     };
     assert!(matches!(left.kind(), ExprKind::Name(name) if name == "a"));
     assert_eq!(left.ty(), PrimitiveType::F32);
@@ -154,6 +157,77 @@ fn keeps_csharp_parameter_names_and_rust_names() {
         panic!("expected a return, got {:?}", method.body());
     };
     assert!(matches!(expr.kind(), ExprKind::Name(name) if name == "input_scale"));
+}
+
+#[test]
+fn analyzes_assignment_and_increment() {
+    let source = r#"
+        public class Box {
+            public static int Adjust(int value, bool up) {
+                int count;
+                if (up) {
+                    count = value;
+                    count++;
+                } else {
+                    (count) = value;
+                    --count;
+                }
+                return ++count;
+            }
+        }
+    "#;
+    let method = analyze_method(source).unwrap();
+    assert!(!method.parameters()[0].is_mutable());
+    assert!(!method.parameters()[1].is_mutable());
+
+    let Statement::Let(locals) = &method.body()[0] else {
+        panic!("expected a local, got {:?}", method.body()[0]);
+    };
+    assert_eq!(locals[0].name(), "count");
+    assert!(locals[0].is_mutable());
+    assert!(locals[0].initializer().is_none());
+
+    let Statement::If {
+        consequence,
+        alternative,
+        ..
+    } = &method.body()[1]
+    else {
+        panic!("expected an if, got {:?}", method.body()[1]);
+    };
+    let Statement::Block(statements) = consequence.as_ref() else {
+        panic!("expected a block, got {consequence:?}");
+    };
+    assert!(matches!(
+        &statements[0],
+        Statement::Expression(expr)
+            if matches!(expr.kind(), ExprKind::Assign(name, _) if name == "count")
+    ));
+    assert!(matches!(
+        &statements[1],
+        Statement::Expression(expr)
+            if matches!(expr.kind(), ExprKind::Update(UpdateOp::PostIncrement, name) if name == "count")
+    ));
+    let Some(alternative) = alternative else {
+        panic!("expected an else");
+    };
+    let Statement::Block(statements) = alternative.as_ref() else {
+        panic!("expected an else block, got {alternative:?}");
+    };
+    assert!(matches!(
+        &statements[1],
+        Statement::Expression(expr)
+            if matches!(expr.kind(), ExprKind::Update(UpdateOp::PreDecrement, name) if name == "count")
+    ));
+
+    let Statement::Return(expr) = &method.body()[2] else {
+        panic!("expected a return, got {:?}", method.body()[2]);
+    };
+    assert!(matches!(
+        expr.kind(),
+        ExprKind::Update(UpdateOp::PreIncrement, name) if name == "count"
+    ));
+    assert_eq!(emit_rust(&method), transpile(source).unwrap());
 }
 
 #[test]

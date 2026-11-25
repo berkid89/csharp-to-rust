@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::PrimitiveType;
-use super::ir::{BinaryOp, Expr, ExprKind, Method, Parameter, Statement, UnaryOp};
+use super::ir::{BinaryOp, Expr, ExprKind, Local, Method, Parameter, Statement, UnaryOp, UpdateOp};
 use tree_sitter::{Node, Parser};
 
 impl PrimitiveType {
@@ -138,6 +138,89 @@ impl<'src> Scope<'src> {
     }
 }
 
+/// Definite assignment at one point in the method.
+///
+/// `reachable` is false after `return`. A constant such as `true` does not make
+/// the other branch unreachable: generated Rust checks initialization without
+/// folding those conditions. `maybe` holds locals assigned on some paths only.
+#[derive(Clone)]
+struct Flow<'src> {
+    reachable: bool,
+    assigned: HashSet<&'src str>,
+    maybe: HashSet<&'src str>,
+}
+
+impl<'src> Flow<'src> {
+    fn with_parameters(scope: &Scope<'src>) -> Self {
+        Self {
+            reachable: true,
+            assigned: scope
+                .frames
+                .iter()
+                .flat_map(|frame| &frame.bindings)
+                .map(|binding| binding.csharp_name)
+                .collect(),
+            maybe: HashSet::new(),
+        }
+    }
+}
+
+struct Checked<'src> {
+    expr: Expr,
+    when_true: Flow<'src>,
+    when_false: Flow<'src>,
+}
+
+impl<'src> Checked<'src> {
+    fn value(expr: Expr, flow: Flow<'src>) -> Self {
+        Self {
+            when_true: flow.clone(),
+            when_false: flow,
+            expr,
+        }
+    }
+
+    fn after(&self) -> Flow<'src> {
+        join(&self.when_true, &self.when_false)
+    }
+}
+
+fn join<'src>(left: &Flow<'src>, right: &Flow<'src>) -> Flow<'src> {
+    if left.reachable && !right.reachable {
+        return left.clone();
+    }
+    if right.reachable && !left.reachable {
+        return right.clone();
+    }
+
+    let mut names = HashSet::new();
+    names.extend(left.assigned.iter().copied());
+    names.extend(left.maybe.iter().copied());
+    names.extend(right.assigned.iter().copied());
+    names.extend(right.maybe.iter().copied());
+
+    let mut assigned = HashSet::new();
+    let mut maybe = HashSet::new();
+    for name in names {
+        let left_assigned = left.assigned.contains(name);
+        let right_assigned = right.assigned.contains(name);
+        if left_assigned && right_assigned {
+            assigned.insert(name);
+        } else if left_assigned
+            || right_assigned
+            || left.maybe.contains(name)
+            || right.maybe.contains(name)
+        {
+            maybe.insert(name);
+        }
+    }
+    Flow {
+        reachable: left.reachable,
+        assigned,
+        maybe,
+    }
+}
+
 fn single_class(root: Node) -> Result<Node, String> {
     let mut classes = Vec::new();
     for child in significant_children(root) {
@@ -260,12 +343,21 @@ fn check_method(method: Node, source: &str) -> Result<Method, String> {
     .to_string();
     let rust_name = rust_name(&csharp_name, "method")?;
     let mut scope = Scope::new();
-    let parameters = parameters(method, source, &mut scope)?;
+    let mut parameters = parameters(method, source, &mut scope)?;
     let body = method_body(method)?;
-    let statements = if body.kind() == "arrow_expression_clause" {
-        check_expression_body(body, source, &scope, return_type)?
+    let mut needs_mut = HashSet::new();
+    let mut flow = Flow::with_parameters(&scope);
+    let mut statements = if body.kind() == "arrow_expression_clause" {
+        check_expression_body(body, source, &scope, &mut needs_mut, return_type)?
     } else {
-        let statements = check_statements(body, source, &mut scope, return_type)?;
+        let statements = check_statements(
+            body,
+            source,
+            &mut scope,
+            return_type,
+            &mut flow,
+            &mut needs_mut,
+        )?;
         if !statements.iter().any(Statement::always_returns) {
             return Err(format!(
                 "method does not return a value on every path at {}",
@@ -274,6 +366,12 @@ fn check_method(method: Node, source: &str) -> Result<Method, String> {
         }
         statements
     };
+    for parameter in &mut parameters {
+        parameter.mutable = needs_mut.contains(&parameter.rust_name);
+    }
+    for statement in &mut statements {
+        apply_mutability(statement, &needs_mut);
+    }
 
     Ok(Method {
         csharp_name,
@@ -494,6 +592,7 @@ fn parameter<'src>(
         csharp_name: csharp_name.to_string(),
         rust_name,
         primitive_type,
+        mutable: false,
     })
 }
 
@@ -510,16 +609,23 @@ fn return_value(statement: Node) -> Result<Node, String> {
         })
 }
 
-fn check_expression_body(
+fn check_expression_body<'src>(
     body: Node,
-    source: &str,
-    scope: &Scope<'_>,
+    source: &'src str,
+    scope: &Scope<'src>,
+    needs_mut: &mut HashSet<String>,
     return_type: PrimitiveType,
 ) -> Result<Vec<Statement>, String> {
     let expression = only_significant_child(body)?;
-    let expr = check_expression(expression, source, scope)?;
-    expect_type(expr.ty, return_type, expression)?;
-    Ok(vec![Statement::Return(expr)])
+    let checked = check_expression(
+        expression,
+        source,
+        scope,
+        Flow::with_parameters(scope),
+        needs_mut,
+    )?;
+    expect_type(checked.expr.ty, return_type, expression)?;
+    Ok(vec![Statement::Return(checked.expr)])
 }
 
 fn check_statements<'src>(
@@ -527,11 +633,21 @@ fn check_statements<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
     return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
 ) -> Result<Vec<Statement>, String> {
-    significant_children(block)
-        .into_iter()
-        .map(|node| check_statement(node, source, scope, return_type))
-        .collect()
+    let mut statements = Vec::new();
+    for node in significant_children(block) {
+        statements.push(check_statement(
+            node,
+            source,
+            scope,
+            return_type,
+            flow,
+            needs_mut,
+        )?);
+    }
+    Ok(statements)
 }
 
 fn check_statement<'src>(
@@ -539,21 +655,28 @@ fn check_statement<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
     return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, String> {
     let node = concrete(node);
     match node.kind() {
         "return_statement" => {
             let value = return_value(node)?;
-            let expr = check_expression(value, source, scope)?;
-            expect_type(expr.ty, return_type, value)?;
-            Ok(Statement::Return(expr))
+            let checked = check_expression(value, source, scope, flow.clone(), needs_mut)?;
+            expect_type(checked.expr.ty, return_type, value)?;
+            *flow = checked.after();
+            flow.reachable = false;
+            Ok(Statement::Return(checked.expr))
         }
-        "local_declaration_statement" => check_local(node, source, scope),
-        "if_statement" => check_if(node, source, scope, return_type),
-        "block" => scope
-            .in_block(|scope| check_statements(node, source, scope, return_type))
-            .map(Statement::Block),
-        "expression_statement" => Err(expression_statement_error(node)),
+        "local_declaration_statement" => check_local(node, source, scope, flow, needs_mut),
+        "if_statement" => check_if(node, source, scope, return_type, flow, needs_mut),
+        "block" => {
+            let statements = scope.in_block(|scope| {
+                check_statements(node, source, scope, return_type, flow, needs_mut)
+            })?;
+            Ok(Statement::Block(statements))
+        }
+        "expression_statement" => check_expression_statement(node, source, scope, flow, needs_mut),
         other => Err(unsupported_statement(other, node)),
     }
 }
@@ -562,6 +685,8 @@ fn check_local<'src>(
     node: Node,
     source: &'src str,
     scope: &mut Scope<'src>,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, String> {
     reject_local_keywords(node, source)?;
     for child in significant_children(node) {
@@ -606,7 +731,14 @@ fn check_local<'src>(
 
     let mut locals = Vec::with_capacity(declarators.len());
     for declarator in declarators {
-        locals.push(check_declarator(declarator, source, scope, primitive_type)?);
+        locals.push(check_declarator(
+            declarator,
+            source,
+            scope,
+            primitive_type,
+            flow,
+            needs_mut,
+        )?);
     }
     Ok(Statement::Let(locals))
 }
@@ -616,7 +748,9 @@ fn check_declarator<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
     declared: PrimitiveType,
-) -> Result<(String, Expr), String> {
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Local, String> {
     for child in raw_children(node) {
         match child.kind() {
             "tuple_pattern" => {
@@ -635,19 +769,32 @@ fn check_declarator<'src>(
     let name_node = node
         .child_by_field_name("name")
         .ok_or_else(|| format!("local declaration is missing a name at {}", location(node)))?;
-    let initializer = raw_children(node)
+    let csharp_name = node_text(name_node, source);
+    let initializer_node = raw_children(node)
         .into_iter()
-        .find(|child| child.id() != name_node.id())
-        .ok_or_else(|| {
-            format!(
-                "uninitialized locals are not supported at {}",
-                location(node)
-            )
-        })?;
-    let typed = check_expression(initializer, source, scope)?;
-    expect_type(typed.ty, declared, initializer)?;
-    let name = scope.declare(node_text(name_node, source), declared, "local", name_node)?;
-    Ok((name, typed))
+        .find(|child| child.id() != name_node.id());
+    let initializer = if let Some(initializer_node) = initializer_node {
+        let checked = check_expression(initializer_node, source, scope, flow.clone(), needs_mut)?;
+        expect_type(checked.expr.ty, declared, initializer_node)?;
+        *flow = checked.after();
+        Some(checked.expr)
+    } else {
+        None
+    };
+    // The initializer cannot see this local. Declaring it afterward keeps
+    // `int value = value` out of scope instead of emitting a Rust binding
+    // that reads itself.
+    let name = scope.declare(csharp_name, declared, "local", name_node)?;
+    if initializer.is_some() {
+        flow.maybe.remove(csharp_name);
+        flow.assigned.insert(csharp_name);
+    }
+    Ok(Local {
+        name,
+        ty: declared,
+        mutable: false,
+        initializer,
+    })
 }
 
 fn reject_local_keywords(node: Node, source: &str) -> Result<(), String> {
@@ -672,23 +819,35 @@ fn check_if<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
     return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, String> {
     let condition = node
         .child_by_field_name("condition")
         .ok_or_else(|| format!("if statement is missing a condition at {}", location(node)))?;
-    let expr = check_expression(condition, source, scope)?;
-    expect_type(expr.ty, PrimitiveType::Bool, condition)?;
+    let checked = check_expression(condition, source, scope, flow.clone(), needs_mut)?;
+    expect_type(checked.expr.ty, PrimitiveType::Bool, condition)?;
 
     let consequence = node
         .child_by_field_name("consequence")
         .ok_or_else(|| format!("if statement is missing a body at {}", location(node)))?;
-    let consequence = check_branch(consequence, source, scope, return_type)?;
-    let alternative = node
-        .child_by_field_name("alternative")
-        .map(|node| check_branch(node, source, scope, return_type))
+    let mut when_true = checked.when_true;
+    let consequence = check_branch(
+        consequence,
+        source,
+        scope,
+        return_type,
+        &mut when_true,
+        needs_mut,
+    )?;
+    let alternative = node.child_by_field_name("alternative");
+    let mut when_false = checked.when_false;
+    let alternative = alternative
+        .map(|node| check_branch(node, source, scope, return_type, &mut when_false, needs_mut))
         .transpose()?;
+    *flow = join(&when_true, &when_false);
     Ok(Statement::If {
-        condition: expr,
+        condition: checked.expr,
         consequence: Box::new(consequence),
         alternative: alternative.map(Box::new),
     })
@@ -699,6 +858,8 @@ fn check_branch<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
     return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, String> {
     let node = concrete(node);
     if node.kind() == "local_declaration_statement" {
@@ -707,45 +868,73 @@ fn check_branch<'src>(
             location(node)
         ));
     }
-    check_statement(node, source, scope, return_type)
+    check_statement(node, source, scope, return_type, flow, needs_mut)
 }
 
-fn check_expression(node: Node, source: &str, scope: &Scope<'_>) -> Result<Expr, String> {
+fn check_expression<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
     let node = concrete(node);
     match node.kind() {
         "identifier" => {
             let written = node_text(node, source);
-            let binding = scope.lookup(written).ok_or_else(|| {
-                format!(
-                    "unknown name '{written}' at {}; only parameters and locals are supported",
-                    location(node)
-                )
-            })?;
-            Ok(Expr {
+            let binding = scope
+                .lookup(written)
+                .ok_or_else(|| unknown_name(written, node))?;
+            require_assigned(&flow, binding.csharp_name, node)?;
+            let expr = Expr {
                 kind: ExprKind::Name(binding.rust_name.clone()),
                 ty: binding.ty,
-            })
+            };
+            Ok(Checked::value(expr, flow))
         }
         "parenthesized_expression" => {
-            let inner = check_expression(only_significant_child(node)?, source, scope)?;
-            Ok(Expr {
-                ty: inner.ty,
-                kind: ExprKind::Group(Box::new(inner)),
+            let inner = check_expression(
+                only_significant_child(node)?,
+                source,
+                scope,
+                flow,
+                needs_mut,
+            )?;
+            Ok(Checked {
+                expr: Expr {
+                    ty: inner.expr.ty,
+                    kind: ExprKind::Group(Box::new(inner.expr)),
+                },
+                when_true: inner.when_true,
+                when_false: inner.when_false,
             })
         }
-        "binary_expression" => check_binary(node, source, scope),
-        "prefix_unary_expression" => check_prefix(node, source, scope),
-        "integer_literal" => check_integer(node, source, false),
-        "real_literal" => check_real(node, source),
-        "boolean_literal" => Ok(Expr {
-            kind: ExprKind::Bool(node_text(node, source) == "true"),
-            ty: PrimitiveType::Bool,
-        }),
+        "binary_expression" => check_binary(node, source, scope, flow, needs_mut),
+        "prefix_unary_expression" => check_prefix(node, source, scope, flow, needs_mut),
+        "postfix_unary_expression" => check_postfix(node, source, scope, flow, needs_mut),
+        "assignment_expression" => check_assignment(node, source, scope, flow, needs_mut),
+        "integer_literal" => {
+            check_integer(node, source, false).map(|expr| Checked::value(expr, flow))
+        }
+        "real_literal" => check_real(node, source).map(|expr| Checked::value(expr, flow)),
+        "boolean_literal" => Ok(Checked::value(
+            Expr {
+                kind: ExprKind::Bool(node_text(node, source) == "true"),
+                ty: PrimitiveType::Bool,
+            },
+            flow,
+        )),
         other => Err(unsupported_expression(other, node)),
     }
 }
 
-fn check_binary(node: Node, source: &str, scope: &Scope<'_>) -> Result<Expr, String> {
+fn check_binary<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
     use BinaryOp::*;
 
     let token = node
@@ -789,32 +978,64 @@ fn check_binary(node: Node, source: &str, scope: &Scope<'_>) -> Result<Expr, Str
             location(node)
         )
     })?;
-    let left = check_expression(left_node, source, scope)?;
-    let right = check_expression(right_node, source, scope)?;
-    let ty = binary_type(operator, token, left.ty, right.ty, node)?;
+    let left = check_expression(left_node, source, scope, flow, needs_mut)?;
+    // `&&` evaluates the right operand only when the left is true, and `||`
+    // only when the left is false. Other operators evaluate both.
+    let right_flow = match operator {
+        And => left.when_true.clone(),
+        Or => left.when_false.clone(),
+        _ => left.after(),
+    };
+    let right = check_expression(right_node, source, scope, right_flow, needs_mut)?;
+    let ty = binary_type(operator, token, left.expr.ty, right.expr.ty, node)?;
+
+    let (when_true, when_false) = match operator {
+        And => (
+            right.when_true.clone(),
+            join(&left.when_false, &right.when_false),
+        ),
+        Or => (
+            join(&left.when_true, &right.when_true),
+            right.when_false.clone(),
+        ),
+        _ => {
+            let after = right.after();
+            (after.clone(), after)
+        }
+    };
 
     if ty == PrimitiveType::I32
-        && let (Some(left), Some(right)) = (left.constant_integer(), right.constant_integer())
+        && let (Some(left_value), Some(right_value)) =
+            (left.expr.constant_integer(), right.expr.constant_integer())
     {
         let value = match operator {
-            Add => left.checked_add(right),
-            Subtract => left.checked_sub(right),
-            Multiply => left.checked_mul(right),
-            Divide if right == 0 => {
+            Add => left_value.checked_add(right_value),
+            Subtract => left_value.checked_sub(right_value),
+            Multiply => left_value.checked_mul(right_value),
+            Divide if right_value == 0 => {
                 return Err(format!(
                     "division by zero in constant expression at {}",
                     location(node)
                 ));
             }
-            Divide => left.checked_div(right),
+            Divide => left_value.checked_div(right_value),
             _ => unreachable!("only arithmetic returns int"),
         };
-        return checked_integer_constant(value, node);
+        let expr = checked_integer_constant(value, node)?;
+        return Ok(Checked {
+            expr,
+            when_true,
+            when_false,
+        });
     }
 
-    Ok(Expr {
-        kind: ExprKind::Binary(operator, Box::new(left), Box::new(right)),
-        ty,
+    Ok(Checked {
+        expr: Expr {
+            kind: ExprKind::Binary(operator, Box::new(left.expr), Box::new(right.expr)),
+            ty,
+        },
+        when_true,
+        when_false,
     })
 }
 
@@ -849,44 +1070,315 @@ fn binary_type(
     }
 }
 
-fn check_prefix(node: Node, source: &str, scope: &Scope<'_>) -> Result<Expr, String> {
+fn check_prefix<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
     let token = prefix_operator(node, source)?;
-    let operator = match token {
-        "-" => UnaryOp::Negate,
-        "!" => UnaryOp::Not,
-        _ => {
-            return Err(format!(
-                "unsupported unary operator '{token}' at {}",
-                location(node)
-            ));
-        }
+    match token {
+        "++" => check_update(node, source, scope, flow, needs_mut, true, true),
+        "--" => check_update(node, source, scope, flow, needs_mut, true, false),
+        "-" | "!" => check_prefix_operator(node, source, scope, flow, needs_mut, token),
+        _ => Err(format!(
+            "unsupported unary operator '{token}' at {}",
+            location(node)
+        )),
+    }
+}
+
+fn check_prefix_operator<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+    token: &str,
+) -> Result<Checked<'src>, String> {
+    let operator = if token == "-" {
+        UnaryOp::Negate
+    } else {
+        UnaryOp::Not
     };
     let operand = only_significant_child(node)?;
     // An immediately negated literal can spell int.MinValue without using a wider type.
     if matches!(operator, UnaryOp::Negate) && operand.kind() == "integer_literal" {
-        return check_integer(operand, source, true);
+        return check_integer(operand, source, true).map(|expr| Checked::value(expr, flow));
     }
 
-    let operand = check_expression(operand, source, scope)?;
+    let operand = check_expression(operand, source, scope, flow, needs_mut)?;
     match operator {
-        UnaryOp::Negate if operand.ty.is_numeric() => {
-            if let Some(value) = operand.constant_integer() {
-                return checked_integer_constant(value.checked_neg(), node);
+        UnaryOp::Negate if operand.expr.ty.is_numeric() => {
+            if let Some(value) = operand.expr.constant_integer() {
+                let expr = checked_integer_constant(value.checked_neg(), node)?;
+                return Ok(Checked {
+                    expr,
+                    when_true: operand.when_true,
+                    when_false: operand.when_false,
+                });
             }
         }
-        UnaryOp::Not if operand.ty == PrimitiveType::Bool => {}
+        UnaryOp::Not if operand.expr.ty == PrimitiveType::Bool => {
+            return Ok(Checked {
+                expr: Expr {
+                    ty: operand.expr.ty,
+                    kind: ExprKind::Unary(operator, Box::new(operand.expr)),
+                },
+                when_true: operand.when_false,
+                when_false: operand.when_true,
+            });
+        }
         _ => {
             return Err(format!(
                 "cannot apply '{token}' to {} at {}",
-                operand.ty.csharp(),
+                operand.expr.ty.csharp(),
                 location(node)
             ));
         }
     }
-    Ok(Expr {
-        ty: operand.ty,
-        kind: ExprKind::Unary(operator, Box::new(operand)),
-    })
+    let after = operand.after();
+    Ok(Checked::value(
+        Expr {
+            ty: operand.expr.ty,
+            kind: ExprKind::Unary(operator, Box::new(operand.expr)),
+        },
+        after,
+    ))
+}
+
+fn check_postfix<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
+    let token = prefix_operator(node, source)?;
+    match token {
+        "++" => check_update(node, source, scope, flow, needs_mut, false, true),
+        "--" => check_update(node, source, scope, flow, needs_mut, false, false),
+        "!" => Err(format!(
+            "null-forgiving expressions are not supported at {}",
+            location(node)
+        )),
+        _ => Err(format!(
+            "unsupported unary operator '{token}' at {}",
+            location(node)
+        )),
+    }
+}
+
+fn check_update<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    mut flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+    prefix: bool,
+    increment: bool,
+) -> Result<Checked<'src>, String> {
+    let operand = only_significant_child(node)?;
+    let (csharp_name, target) = variable_name(operand, source, "increment or decrement")?;
+    let binding = scope
+        .lookup(csharp_name)
+        .ok_or_else(|| unknown_name(csharp_name, target))?;
+    if !binding.ty.is_numeric() {
+        let token = match (prefix, increment) {
+            (true, true) => "++",
+            (true, false) => "--",
+            (false, true) => "++",
+            (false, false) => "--",
+        };
+        return Err(format!(
+            "cannot apply '{token}' to {} at {}",
+            binding.ty.csharp(),
+            location(node)
+        ));
+    }
+    require_assigned(&flow, binding.csharp_name, target)?;
+    let rust_name = binding.rust_name.clone();
+    let ty = binding.ty;
+    write_binding(&mut flow, csharp_name, &rust_name, needs_mut);
+    let operator = match (prefix, increment) {
+        (true, true) => UpdateOp::PreIncrement,
+        (true, false) => UpdateOp::PreDecrement,
+        (false, true) => UpdateOp::PostIncrement,
+        (false, false) => UpdateOp::PostDecrement,
+    };
+    Ok(Checked::value(
+        Expr {
+            kind: ExprKind::Update(operator, rust_name),
+            ty,
+        },
+        flow,
+    ))
+}
+
+fn check_assignment<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
+    let operator = node
+        .child_by_field_name("operator")
+        .ok_or_else(|| format!("assignment is missing an operator at {}", location(node)))?;
+    let token = node_text(operator, source);
+    if token != "=" {
+        return Err(format!(
+            "compound assignment is not supported at {}",
+            location(operator)
+        ));
+    }
+    let left = node
+        .child_by_field_name("left")
+        .ok_or_else(|| format!("assignment is missing its target at {}", location(node)))?;
+    let right = node
+        .child_by_field_name("right")
+        .ok_or_else(|| format!("assignment is missing its value at {}", location(node)))?;
+    let (csharp_name, target) = variable_name(left, source, "assignment")?;
+    let binding = scope
+        .lookup(csharp_name)
+        .ok_or_else(|| unknown_name(csharp_name, target))?;
+    let rust_name = binding.rust_name.clone();
+    let ty = binding.ty;
+    // The right-hand side runs before the variable changes.
+    let value = check_expression(right, source, scope, flow, needs_mut)?;
+    expect_type(value.expr.ty, ty, right)?;
+    let mut after = value.after();
+    write_binding(&mut after, csharp_name, &rust_name, needs_mut);
+    // The stored value is a single result. Path-sensitive reads inside the
+    // right-hand side stay inside that expression; the assignment itself does
+    // not keep separate true and false states. Emitting `{ target = value; target }`
+    // would hide those states from Rust's initializer check.
+    Ok(Checked::value(
+        Expr {
+            kind: ExprKind::Assign(rust_name, Box::new(value.expr)),
+            ty,
+        },
+        after,
+    ))
+}
+
+fn check_expression_statement<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Statement, String> {
+    let inner = only_significant_child(node)?;
+    let checked = check_expression(inner, source, scope, flow.clone(), needs_mut)?;
+    if !is_side_effect(&checked.expr) {
+        return Err(format!(
+            "only assignment, increment, and decrement can be used as a statement at {}",
+            location(inner)
+        ));
+    }
+    *flow = checked.after();
+    Ok(Statement::Expression(checked.expr))
+}
+
+fn is_side_effect(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Assign(..) | ExprKind::Update(..) => true,
+        ExprKind::Group(inner) => is_side_effect(inner),
+        _ => false,
+    }
+}
+
+fn variable_name<'tree, 'src>(
+    node: Node<'tree>,
+    source: &'src str,
+    role: &str,
+) -> Result<(&'src str, Node<'tree>), String> {
+    let mut node = concrete(node);
+    while node.kind() == "parenthesized_expression" {
+        node = concrete(only_significant_child(node)?);
+    }
+    if node.kind() == "identifier" {
+        return Ok((node_text(node, source), node));
+    }
+    if matches!(
+        node.kind(),
+        "invocation_expression"
+            | "member_access_expression"
+            | "element_access_expression"
+            | "cast_expression"
+            | "conditional_expression"
+    ) {
+        return Err(unsupported_expression(node.kind(), node));
+    }
+    Err(format!(
+        "{role} requires a parameter or local at {}",
+        location(node)
+    ))
+}
+
+fn write_binding<'src>(
+    flow: &mut Flow<'src>,
+    csharp_name: &'src str,
+    rust_name: &str,
+    needs_mut: &mut HashSet<String>,
+) {
+    if flow.reachable && (flow.assigned.contains(csharp_name) || flow.maybe.contains(csharp_name)) {
+        needs_mut.insert(rust_name.to_string());
+    }
+    flow.maybe.remove(csharp_name);
+    flow.assigned.insert(csharp_name);
+}
+
+fn require_assigned(flow: &Flow<'_>, name: &str, node: Node) -> Result<(), String> {
+    if !flow.reachable || flow.assigned.contains(name) {
+        return Ok(());
+    }
+    if flow.maybe.contains(name) {
+        Err(format!(
+            "local '{name}' is not assigned on every path before it is read at {}",
+            location(node)
+        ))
+    } else {
+        Err(format!(
+            "local '{name}' is read before it is assigned at {}",
+            location(node)
+        ))
+    }
+}
+
+fn unknown_name(name: &str, node: Node) -> String {
+    format!(
+        "unknown name '{name}' at {}; only parameters and locals are supported",
+        location(node)
+    )
+}
+
+fn apply_mutability(statement: &mut Statement, needs_mut: &HashSet<String>) {
+    match statement {
+        Statement::Let(locals) => {
+            for local in locals {
+                local.mutable = needs_mut.contains(&local.name);
+            }
+        }
+        Statement::Block(statements) => {
+            for statement in statements {
+                apply_mutability(statement, needs_mut);
+            }
+        }
+        Statement::If {
+            consequence,
+            alternative,
+            ..
+        } => {
+            apply_mutability(consequence, needs_mut);
+            if let Some(alternative) = alternative {
+                apply_mutability(alternative, needs_mut);
+            }
+        }
+        Statement::Return(_) | Statement::Expression(_) => {}
+    }
 }
 
 fn checked_integer_constant(value: Option<i32>, node: Node) -> Result<Expr, String> {
@@ -1054,15 +1546,6 @@ fn to_snake_case(name: &str) -> String {
     snake
 }
 
-fn expression_statement_error(node: Node) -> String {
-    if let Ok(inner) = only_significant_child(node)
-        && inner.kind() == "assignment_expression"
-    {
-        return format!("reassignment is not supported at {}", location(inner));
-    }
-    unsupported_statement(node.kind(), node)
-}
-
 fn unsupported_statement(kind: &str, node: Node) -> String {
     let description = match kind {
         "for_statement" | "foreach_statement" | "while_statement" | "do_statement" => "loops",
@@ -1082,8 +1565,6 @@ fn unsupported_expression(kind: &str, node: Node) -> String {
         "element_access_expression" => "indexing",
         "cast_expression" => "casts",
         "conditional_expression" => "conditional expressions",
-        "assignment_expression" => "reassignment",
-        "postfix_unary_expression" => "increment and decrement",
         _ => {
             return format!("unsupported expression '{kind}' at {}", location(node));
         }

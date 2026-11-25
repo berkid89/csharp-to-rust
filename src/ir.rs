@@ -69,6 +69,7 @@ pub struct Parameter {
     pub(crate) csharp_name: String,
     pub(crate) rust_name: String,
     pub(crate) primitive_type: PrimitiveType,
+    pub(crate) mutable: bool,
 }
 
 impl Parameter {
@@ -86,6 +87,48 @@ impl Parameter {
     pub fn primitive_type(&self) -> PrimitiveType {
         self.primitive_type
     }
+
+    /// Whether the generated parameter is `mut`.
+    ///
+    /// A parameter is mutable when the method assigns to it, or increments or
+    /// decrements it, after it already holds a value.
+    pub fn is_mutable(&self) -> bool {
+        self.mutable
+    }
+}
+
+/// A local variable introduced by one declarator.
+#[derive(Debug)]
+pub struct Local {
+    pub(crate) name: String,
+    pub(crate) ty: PrimitiveType,
+    pub(crate) mutable: bool,
+    pub(crate) initializer: Option<Expr>,
+}
+
+impl Local {
+    /// The Rust name of this local.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The declared type.
+    pub fn primitive_type(&self) -> PrimitiveType {
+        self.ty
+    }
+
+    /// Whether the generated binding is `mut`.
+    ///
+    /// A local is mutable when an assignment can run after the binding already
+    /// holds a value. A single initializing assignment does not require `mut`.
+    pub fn is_mutable(&self) -> bool {
+        self.mutable
+    }
+
+    /// The initializer, when the C# declaration has one.
+    pub fn initializer(&self) -> Option<&Expr> {
+        self.initializer.as_ref()
+    }
 }
 
 /// A type-checked statement.
@@ -93,8 +136,10 @@ impl Parameter {
 pub enum Statement {
     /// `return` with a type-checked expression.
     Return(Expr),
-    /// Initialized locals. Each name is the resolved Rust name.
-    Let(Vec<(String, Expr)>),
+    /// Local declarations. Each name is the resolved Rust name.
+    Let(Vec<Local>),
+    /// An assignment or increment evaluated for its side effects.
+    Expression(Expr),
     /// A nested block.
     Block(Vec<Statement>),
     /// `if`, with an optional `else`.
@@ -121,7 +166,7 @@ impl Statement {
                 consequence.always_returns()
                     && alternative.as_deref().is_some_and(Self::always_returns)
             }
-            Self::Let(_) => false,
+            Self::Let(_) | Self::Expression(_) => false,
         }
     }
 }
@@ -179,6 +224,23 @@ pub enum ExprKind {
     Unary(UnaryOp, Box<Expr>),
     /// A binary operator and its operands, in source order.
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// Simple assignment. The string is the resolved Rust name of the target.
+    Assign(String, Box<Expr>),
+    /// Prefix or postfix increment or decrement of a parameter or local.
+    Update(UpdateOp, String),
+}
+
+/// Prefix or postfix `++` or `--`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateOp {
+    /// `++x`. The value is the updated variable.
+    PreIncrement,
+    /// `--x`. The value is the updated variable.
+    PreDecrement,
+    /// `x++`. The value is the variable from before the update.
+    PostIncrement,
+    /// `x--`. The value is the variable from before the update.
+    PostDecrement,
 }
 
 /// A checked unary operator.

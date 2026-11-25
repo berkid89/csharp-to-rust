@@ -149,17 +149,20 @@ One `public static` method inside a class. The class is only a C# wrapper and is
 
 - Parameter and return types: `int` → `i32`, `float` → `f32`, `double` → `f64`, `bool` → `bool`.
 - Simple method attributes such as `[GpuKernel]`. Names are kept as metadata and are not written into the Rust.
-- Initialized local variables with an explicit primitive type, for example `float weighted = a * weight;`.
+- Local variables with an explicit primitive type, for example `float weighted = a * weight;`. A local may omit its initializer.
+- Assignment to parameters and locals, for example `count = count + 1`. The generated binding is mutable when a write can run after the variable already holds a value. Compound assignment such as `+=` is rejected.
+- A read of a local that has no initializer is allowed only when every reachable path assigns it first. The check follows `if` / `else`, `return`, `&&`, `||`, and `!`. A constant such as `true` does not remove the other branch, and `else if (!flag)` is not treated as the remaining path after `if (flag)`.
+- Prefix and postfix `++` and `--` on a parameter or local. Postfix yields the value from before the update.
 - `if`, `else`, and nested blocks, including `return` inside a branch.
 - Expression-bodied methods, for example `public static int Add(int a, int b) => a + b;`. The expression is checked against the return type and emitted like a method whose body is a single `return`.
-- Expressions made of parameters, locals, numeric and boolean literals, parentheses, `+`, `-`, `*`, `/`, comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`), `&&`, `||`, and unary `!` and `-`.
+- Expressions made of parameters, locals, numeric and boolean literals, parentheses, `+`, `-`, `*`, `/`, comparisons (`<`, `<=`, `>`, `>=`, `==`, `!=`), `&&`, `||`, unary `!` and `-`, assignment, and prefix or postfix `++` and `--`.
 - A public method becomes `pub fn`, and a PascalCase name becomes snake_case (`WeightedSum` → `weighted_sum`).
 - Simple numeric suffixes such as `2.0f` → `2.0f32`.
 - Decimal, hexadecimal, and binary `int` literals, including digit separators and `-2147483648`.
 
 Parameters and locals are resolved by their original, case-sensitive C# names. The generated Rust uses distinct names when those spellings map to the same identifier.
 
-Runtime `int` addition, subtraction, multiplication, and negation wrap as in default unchecked C#. Integer constant arithmetic is checked during transpilation. Runtime integer division by zero or division overflow panics in the generated Rust.
+Runtime `int` addition, subtraction, multiplication, negation, increment, and decrement wrap as in default unchecked C#. Integer constant arithmetic is checked during transpilation. Runtime integer division by zero or division overflow panics in the generated Rust.
 
 `transpile_method` returns the original C# name, the Rust name, the parameter list, the return type, attribute names, and the generated source.
 
@@ -174,10 +177,10 @@ The long-term goal is a general-purpose C# to Rust transpiler: one that can take
 ### Done
 
 - [x] Public typed IR. `analyze_method` returns a read-only, type-checked method, and `emit_rust` emits the same Rust as `transpile`. This API may change in `0.x` releases.
+- [x] Reassignment, uninitialized locals, and increment or decrement
 
 ### Near term
 
-- [ ] Reassignment, uninitialized locals, and increment or decrement
 - [x] Expression-bodied methods
 - [ ] `void` methods
 - [ ] More than one method in a class
