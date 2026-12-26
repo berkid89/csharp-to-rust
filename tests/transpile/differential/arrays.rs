@@ -3,6 +3,29 @@ use std::fmt::Write;
 
 use csharp_to_rust::{analyze_array_method, emit_array_method};
 
+const COMPOSED: &[&str] = &[
+    "class Gate { public static bool Enabled(bool[] a,int i,bool skip,bool take) => skip || (take && a[i]); }",
+    "class Choice { public static double Choose(double[] a,double[] b,int i,bool first) => first ? a[i] : b[i]; }",
+    "class SingleChoice { public static float ChooseSingle(float[] a,float[] b,int i,bool first) => first ? a[i] : b[i]; }",
+    "class Selected { public static int SelectAt(int[] a,int i) => i == 0 ? a[0] : a[i]; }",
+    "class OrderFlow { public static int Pair(int[] a,int i) => a[i++ + i] + a[i++] + i; }",
+    r#"class LoopFlow {
+        public static int Walk(int[] a) {
+            int j=0; int total=0;
+            while(j<a.Length) { total+=a[j++]; }
+            int guard=0;
+            for(int i=0;i<a.Length && guard<8;i++) {
+                guard++;
+                if(a[i]==0) continue;
+                if(a[i]<0) break;
+                if(a[i]==9) return total+100;
+                total+=a[i];
+            }
+            return total+guard;
+        }
+    }"#,
+];
+
 const ORACLE: &str = r#"using System;
 class Program {
     static void Probe<T>(string tag, T[] values, Func<T[],int,T> read,
@@ -27,6 +50,23 @@ class Program {
         foreach(int[] sample in new int[][] {new int[0],new[]{7},new[]{-1,5,-8},new[]{int.MaxValue,1},new[]{int.MinValue,-1}})
             Console.WriteLine(DataSum.Sum(sample));
         int[] items={10,20,30,40,int.MinValue,int.MaxValue};
+        Probe("v2",items,Selected.SelectAt,Data.Count,Alias.Pick,x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        bool[] empty=Array.Empty<bool>();
+        Console.WriteLine(Gate.Enabled(empty,-1,true,true) ? 1 : 0);
+        Console.WriteLine(Gate.Enabled(empty,0,false,false) ? 1 : 0);
+        foreach(bool flag in new[]{true,false})
+            Console.WriteLine(Gate.Enabled(new[]{flag},0,false,true) ? 1 : 0);
+        foreach(float x in new[]{-0f,1.25f,float.NegativeInfinity,float.NaN}) {
+            double y=SingleChoice.ChooseSingle(new[]{x},Array.Empty<float>(),0,true);
+            Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
+        }
+        foreach(double x in new[]{-0d,-1.25d,double.PositiveInfinity,double.NaN}) {
+            double y=Choice.Choose(Array.Empty<double>(),new[]{x},0,false);
+            Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
+        }
+        Console.WriteLine(OrderFlow.Pair(items,1));
+        foreach(int[] a in new[]{Array.Empty<int>(),new[]{0,2,3},new[]{2,-1,9},new[]{0,9,2}})
+            Console.WriteLine(LoopFlow.Walk(a));
         Probe("int",items,ReadInts.ReadInt,Data.Count,Alias.Pick,x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Probe("bool",new[]{true,false},ReadFlags.ReadFlag,Flags.SizeFlags,FlagsAlias.PickFlags,x=>x ? "1" : "0");
         Probe("float",new[]{-0f,0f,-1.25f,float.NegativeInfinity,float.PositiveInfinity,float.NaN},
@@ -69,6 +109,15 @@ where T: std::panic::RefUnwindSafe {
 }
 for sample in [&[][..], &[7], &[-1,5,-8], &[i32::MAX,1], &[i32::MIN,-1]] {println!("{}",sum(sample));}
 let items=[10,20,30,40,i32::MIN,i32::MAX];
+probe("v2",&items,select_at,count,pick,|x|x.to_string());
+println!("{}",u8::from(enabled(&[],-1,true,true)));
+println!("{}",u8::from(enabled(&[],0,false,false)));
+for flag in [true,false] {println!("{}",u8::from(enabled(&[flag],0,false,true)));}
+let bits=|y:f64| if y.is_nan() {"NaN".to_owned()} else {format!("{:016X}",y.to_bits())};
+for x in [-0.0,1.25,f32::NEG_INFINITY,f32::NAN] {println!("{}",bits(f64::from(choose_single(&[x],&[],0,true))));}
+for x in [-0.0,-1.25,f64::INFINITY,f64::NAN] {println!("{}",bits(choose(&[],&[x],0,false)));}
+println!("{}",pair(&items,1));
+for a in [&[][..],&[0,2,3],&[2,-1,9],&[0,9,2]] {println!("{}",walk(a));}
 probe("int",&items,read_int,count,pick,|x|x.to_string());
 probe("bool",&[true,false],read_flag,size_flags,pick_flags,|x|u8::from(x).to_string());
 probe("float",&[-0.0,0.0,-1.25,f32::NEG_INFINITY,f32::INFINITY,f32::NAN],
@@ -110,9 +159,11 @@ fn array_boundaries() {
             "class {name}Alias {{ public static {ty} Pick{name}({ty}[] a,{ty}[] b,int i)=>b[i]; }}"
         ));
     }
-    csharp.push_str(crate::arrays::SUM);
-    let sum = csharp_to_rust::arrays::v2::analyze_method(crate::arrays::SUM).unwrap();
-    rust.push_str(&csharp_to_rust::arrays::v2::emit_method(&sum));
+    for source in std::iter::once(crate::arrays::SUM).chain(COMPOSED.iter().copied()) {
+        writeln!(csharp, "{source}").unwrap();
+        let method = csharp_to_rust::arrays::v2::analyze_method(source).unwrap();
+        rust.push_str(&csharp_to_rust::arrays::v2::emit_method(&method));
+    }
     let expected = super::run_oracle(&dir, &csharp);
     let lines: Vec<_> = expected.lines().collect();
     assert_eq!(
@@ -120,7 +171,7 @@ fn array_boundaries() {
             .iter()
             .filter(|line| line.contains(" bounds "))
             .count(),
-        48
+        60
     );
     for checks in [true, false] {
         let actual = crate::check_rust_with_overflow("array_matrix", &rust, Some(PROBES), checks);
