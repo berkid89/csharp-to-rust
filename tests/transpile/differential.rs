@@ -599,6 +599,12 @@ class Program {
             writeln!(main, r#"println!("{call} = {{}}", {value});"#).unwrap();
         }
     }
+    let calls = super::methods::CALLS;
+    classes.push_str(calls);
+    let program = csharp_to_rust::analyze_program(calls).unwrap();
+    rust.push_str(&csharp_to_rust::emit_program(&program));
+    csharp.push_str("Console.WriteLine(Show(Calls.After(2))); Console.WriteLine(Show(Calls.Invoke(-1))); Console.WriteLine(Show(Calls.CallWide(16777217)));");
+    main.push_str(r#"println!("{}",after(2)); println!("{}",invoke(-1)); println!("{:016X}",call_wide(16777217).to_bits());"#);
     csharp.push_str("} }\n");
     csharp.push_str(&classes);
     let output = build(&dir, &csharp);

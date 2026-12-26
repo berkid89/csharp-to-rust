@@ -168,7 +168,7 @@ pub enum Statement {
     ReturnVoid,
     /// Local declarations. Each name is the resolved Rust name.
     Let(Vec<Local>),
-    /// An assignment or increment evaluated for its side effects.
+    /// An assignment, update or call evaluated for its side effects.
     Expression(Expr),
     /// A nested block.
     Block(Vec<Statement>),
@@ -354,6 +354,13 @@ impl Expr {
 /// Names stored here are resolved Rust names, not the original C# spellings.
 #[derive(Debug, Clone)]
 pub enum ExprKind {
+    /// An unqualified call resolved within the checked program.
+    Call {
+        /// Unique Rust function name in this program.
+        function: String,
+        /// Checked, converted arguments in evaluation order.
+        arguments: Vec<Expr>,
+    },
     /// A parameter or local.
     Name(String),
     /// An `int` literal.

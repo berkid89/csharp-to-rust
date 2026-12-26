@@ -106,6 +106,22 @@ fn emit_cast(inner: &Expr, result: &Expr, out: &mut String) {
 
 pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
     match &expr.kind {
+        ExprKind::Call {
+            function,
+            arguments,
+        } => {
+            // Module qualification prevents shadowing by snake_case bindings.
+            out.push_str("self::");
+            out.push_str(function);
+            out.push('(');
+            for (i, arg) in arguments.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                emit_expr(arg, out);
+            }
+            out.push(')');
+        }
         ExprKind::Name(name) => out.push_str(name),
         ExprKind::Integer(value) => emit_integer(*value, out),
         ExprKind::Real(number) => emit_real(number, expr.ty, out),

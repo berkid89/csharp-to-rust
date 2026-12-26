@@ -16,6 +16,7 @@
 //! A kind with no row still produces `unsupported statement '{kind}'`.
 
 pub(crate) mod attributes;
+pub(crate) mod calls;
 pub(crate) mod control_flow;
 pub(crate) mod enums;
 pub(crate) mod literals;

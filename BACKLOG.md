@@ -107,7 +107,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-018 · P2 · M · Depends: 016 — Analyze multiple static methods**
   - Introduce an additive checked class/program IR and `analyze_program`/`emit_program` style API, preserving single-method entry points. First accept multiple distinct public static scalar methods without calls, collect signatures and deterministic Rust names; reject overloads and unsupported class members initially.
   - Acceptance: two+ emitted functions compile, source order/name collision behavior documented, metadata preserved, invalid signatures and existing single-method contract tested.
-- [ ] **CS2RS-019 · P2 · M · Depends: 018, 011 — Support same-class static method calls**
+- [x] **CS2RS-019 · P2 · M · Depends: 018, 011 — Support same-class static method calls**
   - Resolve calls from the signature table, check arity and argument types; preserve evaluation order, permit only explicitly supported calls. Reject overloads, external calls, instance calls, and recursion unless intentionally designed and tested.
   - Acceptance: calls before/after declaration, name collision handling, nested calls and wrong signatures compile/run or reject correctly. Defer `System.Math` mapping to follow-on issue.
 - [ ] **CS2RS-020 · P2 · L · Design first — Arrays, indexing and `.Length`**

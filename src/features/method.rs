@@ -10,6 +10,7 @@ use crate::check::{
     only_significant_child, significant_children,
 };
 use crate::features::attributes::method_attributes;
+use crate::features::calls::{Table, Target, reject_cycles};
 use crate::features::names::rust_name;
 use crate::features::types::{coerce, map_type};
 use crate::ir::{Method, Parameter, Program, Statement};
@@ -139,7 +140,7 @@ pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
 }
 
 pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, Error> {
-    check_body(signature(method, source)?, source)
+    Ok(check_body(signature(method, source)?, source)?.0)
 }
 
 pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error> {
@@ -196,10 +197,36 @@ pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error>
         }
         signatures.push(sig);
     }
-    let methods = signatures
-        .into_iter()
-        .map(|sig| check_body(sig, source))
-        .collect::<Result<_, _>>()?;
+    let table = std::rc::Rc::new(
+        signatures
+            .iter()
+            .enumerate()
+            .map(|(index, sig)| {
+                (
+                    sig.csharp_name.clone(),
+                    Target {
+                        index,
+                        rust_name: sig.rust_name.clone(),
+                        parameters: sig
+                            .parameters
+                            .iter()
+                            .map(Parameter::primitive_type)
+                            .collect(),
+                        result: sig.return_type,
+                    },
+                )
+            })
+            .collect::<Table>(),
+    );
+    let mut methods = Vec::with_capacity(signatures.len());
+    let mut edges = Vec::with_capacity(signatures.len());
+    for mut sig in signatures {
+        sig.scope.calls.table = table.clone();
+        let (method, targets) = check_body(sig, source)?;
+        methods.push(method);
+        edges.push(targets);
+    }
+    reject_cycles(&edges, class)?;
     Ok(Program {
         class_name: class_name.to_owned(),
         methods,
@@ -254,7 +281,10 @@ fn signature<'tree, 'src>(
     })
 }
 
-fn check_body<'src>(sig: Signature<'_, 'src>, source: &'src str) -> Result<Method, Error> {
+fn check_body<'src>(
+    sig: Signature<'_, 'src>,
+    source: &'src str,
+) -> Result<(Method, HashSet<usize>), Error> {
     let Signature {
         csharp_name,
         rust_name,
@@ -290,14 +320,17 @@ fn check_body<'src>(sig: Signature<'_, 'src>, source: &'src str) -> Result<Metho
         parameter.mutable = needs_mut.contains(&parameter.rust_name);
     }
 
-    Ok(Method {
-        csharp_name,
-        rust_name,
-        parameters,
-        return_type,
-        attributes,
-        body: statements,
-    })
+    Ok((
+        Method {
+            csharp_name,
+            rust_name,
+            parameters,
+            return_type,
+            attributes,
+            body: statements,
+        },
+        scope.calls.targets.into_inner(),
+    ))
 }
 
 pub(crate) fn method_body(method: Node) -> Result<Node, Error> {
@@ -547,7 +580,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "multiple methods",
-        "The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads and calls are refused. The CLI and single-method APIs require exactly one method.",
+        "The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads are refused. The CLI and single-method APIs require exactly one method.",
         &[],
         &[
             reject(

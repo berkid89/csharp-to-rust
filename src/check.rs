@@ -5,6 +5,7 @@ use super::PrimitiveType;
 use super::ir::{Expr, ExprKind, Method, Statement};
 use tree_sitter::{Node, Parser};
 
+use crate::features::calls::{Calls, check_call};
 use crate::features::control_flow::{check_conditional, check_for, check_if, check_loop};
 use crate::features::literals::{check_integer, check_real};
 use crate::features::method::{check_method, check_methods, single_class, single_method};
@@ -67,6 +68,7 @@ pub(crate) struct Binding<'src> {
 #[derive(Default)]
 struct Frame<'src> {
     bindings: Vec<Binding<'src>>,
+    called: std::cell::RefCell<HashSet<&'src str>>,
     nested_declarations: HashSet<&'src str>,
 }
 
@@ -77,6 +79,7 @@ pub(crate) struct LoopJumps<'src> {
 }
 
 pub(crate) struct Scope<'src> {
+    pub(crate) calls: Calls,
     pub(crate) loops: Vec<LoopJumps<'src>>,
     frames: Vec<Frame<'src>>,
 }
@@ -86,6 +89,14 @@ impl<'src> Scope<'src> {
         Self {
             frames: vec![Frame::default()],
             loops: Vec::new(),
+            calls: Calls::default(),
+        }
+    }
+
+    // A later local in an enclosing scope would hide an earlier bare call.
+    pub(crate) fn record_call(&self, name: &'src str) {
+        for frame in &self.frames {
+            frame.called.borrow_mut().insert(name);
         }
     }
 
@@ -105,7 +116,10 @@ impl<'src> Scope<'src> {
         node: Node,
     ) -> Result<String, Error> {
         let frame = self.frames.last().expect("scope has a frame");
-        if self.lookup(csharp_name).is_some() || frame.nested_declarations.contains(csharp_name) {
+        if frame.called.borrow().contains(csharp_name)
+            || self.lookup(csharp_name).is_some()
+            || frame.nested_declarations.contains(csharp_name)
+        {
             return Err(format!(
                 "name '{csharp_name}' is already declared at {}",
                 location(node)
@@ -413,6 +427,7 @@ pub(crate) fn check_expression<'src>(
             let after = operand.after();
             Ok(Checked::value(numeric_cast(operand.expr, ty, node)?, after))
         }
+        "invocation_expression" => check_call(node, source, scope, flow, needs_mut, false),
         "conditional_expression" => check_conditional(node, source, scope, flow, needs_mut),
         "binary_expression" => check_binary(node, source, scope, flow, needs_mut),
         "prefix_unary_expression" => check_prefix(node, source, scope, flow, needs_mut),
@@ -438,6 +453,12 @@ pub(crate) fn check_effect<'src>(
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, Error> {
+    let inner = concrete(inner);
+    if inner.kind() == "invocation_expression" {
+        let checked = check_call(inner, source, scope, flow.clone(), needs_mut, true)?;
+        *flow = checked.after();
+        return Ok(Statement::Expression(checked.expr));
+    }
     let checked = check_expression(inner, source, scope, flow.clone(), needs_mut)?;
     if !is_side_effect(&checked.expr) {
         return Err(Error::unsupported(
@@ -464,6 +485,12 @@ fn unsupported_statement(kind: &str, node: Node) -> Error {
 }
 
 pub(crate) fn unsupported_expression(kind: &str, node: Node) -> Error {
+    if kind == "invocation_expression" {
+        return Error::unsupported(
+            node,
+            format!("method calls are not supported at {}", location(node)),
+        );
+    }
     unsupported(kind, node, "expression")
 }
 

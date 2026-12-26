@@ -194,7 +194,7 @@ fn program_rejects_unsupported_members_signatures_and_calls() {
         "public static int A(int x) => x;",
         "public static int A() => 2;",
         "public static int C() => 2;",
-        "public static int B() => A();",
+        "public static int B() => Missing();",
         "public static int B() => C.A();",
         "public static int B() => true;",
         "public static int B(int x,int x) => x;",
@@ -240,3 +240,117 @@ fn program_api_keeps_single_method_contract() {
         assert_eq!(err.message(), "expected exactly one method, found 2");
     }
 }
+
+#[test]
+fn program_calls_resolve_forward_and_preserve_order() {
+    use csharp_to_rust::{
+        PrimitiveType, analyze_program, emit_program,
+        ir::{ExprKind, Statement},
+    };
+    let source = CALLS;
+    let program = analyze_program(source).unwrap();
+    let [Statement::Return(call)] = program.methods()[6].body() else {
+        panic!()
+    };
+    let ExprKind::Call {
+        function,
+        arguments,
+    } = call.kind()
+    else {
+        panic!()
+    };
+    assert_eq!(function, "round");
+    assert_eq!(call.ty(), PrimitiveType::F64);
+    assert!(matches!(arguments[0].kind(), ExprKind::Widen(_)));
+    assert_eq!(arguments[0].ty(), PrimitiveType::F32);
+    let Statement::Expression(touch) = &program.methods()[0].body()[1] else {
+        panic!()
+    };
+    assert_eq!(touch.ty(), PrimitiveType::Unit);
+    let rust = emit_program(&program);
+    assert!(rust.contains("self::get_id_2("));
+    super::assert_runs(
+        "program_calls",
+        &rust,
+        r#"
+        assert_eq!(invoke(0),1004);
+        assert_eq!(after(2),3008);
+        assert_eq!(call_wide(16777217),16777216.0);
+    "#,
+    );
+}
+
+#[test]
+fn program_calls_propagate_argument_flow() {
+    use csharp_to_rust::{analyze_program, emit_program};
+    let source = "class C {
+        public static int F(){ int x; int y=Sub(x=7,x++); Ignore(); return y+x; }
+        public static int Sub(int x,int y)=>x-y;
+        public static void Ignore()=>Sub(1,2);
+    }";
+    super::assert_runs(
+        "call_flow",
+        &emit_program(&analyze_program(source).unwrap()),
+        "assert_eq!(f(),8); ignore();",
+    );
+}
+
+#[test]
+fn program_calls_reject_invalid_bindings_arguments_and_cycles() {
+    use csharp_to_rust::{analyze_program, transpile};
+    for body in [
+        "(Id(1)); return 0;",
+        "return Id();",
+        "return Id(1,2);",
+        "return Id(true);",
+        "return Id(1.0);",
+        "return Id(n: 1);",
+        "int x=1; return Id(ref x);",
+        "int x=1; return Id(in x);",
+        "return Id(out int x);",
+        "return Id<int>(1);",
+        "return C.Id(1);",
+        "return this.Id(1);",
+        "return System.Math.Abs(1);",
+        "return Unknown();",
+        "return F();",
+        "return Empty();",
+        "var x=Empty(); return 1;",
+        "return Id(Empty());",
+        "int Id=1; return Id(2);",
+        "int Id=Id(2); return Id;",
+        "int x; return Both(x,x=1);",
+        "return Both(1,Empty());",
+    ] {
+        let source = format!(
+            "class C {{ public static int F() {{ {body} }}
+            public static int Id(int n)=>n;
+            public static int Both(int a,int b)=>a+b;
+            public static void Empty(){{}} }}"
+        );
+        assert!(analyze_program(&source).is_err(), "{body}");
+    }
+    let cycle = "class C {public static int A()=>B();public static int B()=>D();public static int D()=>A();}";
+    assert!(
+        analyze_program(cycle)
+            .unwrap_err()
+            .message()
+            .contains("recursive")
+    );
+    assert!(transpile("class C {public static int F()=>F();}").is_err());
+}
+
+pub(super) const CALLS: &str = r#"public static class Calls {
+    public static int Invoke(int x) {
+        int pair = x;
+        Touch(x++);
+        return Pair(GetID(x++), GetId(++x)) + pair;
+    }
+    public static int GetID(int n) => n * 10;
+    public static int GetId(int n) => n + 1;
+    public static int Pair(int a, int b) => a * 100 + b;
+    public static void Touch(int n) { if(n==0) return; }
+    public static int After(int n) => Invoke(n);
+    public static double CallWide(int n) => Round(n);
+    public static double Round(float n) => n;
+}"#;

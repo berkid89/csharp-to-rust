@@ -516,11 +516,20 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "method calls",
-        "Calling a method is refused.",
-        &["invocation_expression"],
-        &[reject(
-            "public class Box { public static int Call(int value) { return System.Math.Abs(value); } }",
-        )],
+        "The program API resolves unqualified calls to public static methods in the same class. Positional arguments evaluate left to right with implicit widening. Forward references and nested calls are allowed. Void calls require statement context or a void expression body. Qualified, instance, external, recursive and overloaded calls are refused.",
+        &[],
+        &[
+            accept(
+                "public class Box { public static int Twice(int n) => Next(Next(n)); public static int Next(int n) => n+1; }",
+            ),
+            accept(
+                "public class Box { public static void Run() { Step(); } public static void Step() {} }",
+            ),
+            reject("public class Box { public static int Loop() => Loop(); }"),
+            reject(
+                "public class Box { public static int Call(int value) { return System.Math.Abs(value); } }",
+            ),
+        ],
     ),
     row(
         "member access",

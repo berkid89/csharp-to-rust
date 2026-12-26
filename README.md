@@ -2,7 +2,7 @@
 
 Translate a small subset of C# into equivalent Rust.
 
-csharp-to-rust is a library other Rust programs can call, and a `cs2rs` command-line tool. The library can translate one class of independent public static methods. The CLI translates a single method.
+csharp-to-rust is a library other Rust programs can call, and a `cs2rs` command-line tool. The library can translate one class of public static methods. The CLI translates a single method.
 
 ## Build status
 
@@ -61,7 +61,7 @@ use csharp_to_rust::{analyze_program, emit_program};
 fn main() -> Result<(), csharp_to_rust::Error> {
     let program = analyze_program("class C {
         public static int Next(int x) => x + 1;
-        public static bool Positive(int x) => x > 0;
+        public static bool Positive(int x) => Next(x) > 1;
     }")?;
     assert_eq!(program.class_name(), "C");
     assert_eq!(program.methods()[1].rust_name(), "positive");
@@ -72,7 +72,11 @@ fn main() -> Result<(), csharp_to_rust::Error> {
 
 `analyze_program` checks all signatures before checking bodies. The read-only `ir::Program` retains method metadata and declaration order. `emit_program` writes free functions in that order. Distinct C# names are case-sensitive. When two normalize to the same Rust name, the first keeps it and later methods take the first unused suffix starting at `_2`. For example, `GetID`, `GetId_2` and `GetId` become `get_id`, `get_id_2` and `get_id_3`.
 
-Use one class containing only public static methods with supported scalar parameters and scalar or void results. Overloads, calls between methods, external calls, namespaces and other members remain unsupported. The CLI, `analyze_method`, `transpile` and `transpile_method` still require exactly one method.
+Use one class containing only public static methods with supported scalar parameters and scalar or void results. Use unqualified calls like `Next(x)` with positional arguments. Arguments evaluate left to right with the same implicit widening as assignments. Forward references and nested calls work. Calls may stand alone or form a void expression body. Only scalar results may supply values. The existing restricted `for` header still requires an assignment or update for its iterator.
+
+The program checker rejects recursion (including cycles), overloads, named or by-reference arguments, qualified calls such as `C.Next(x)`, instance and external calls, namespaces and other members. Exhaustive matches on `ExprKind` must handle `Call { function, arguments }`. The function name is the resolved Rust name. Emit the whole program at Rust module scope so `self::` calls reach their targets even when local Rust names collide.
+
+The single-method APIs have no call resolution. The CLI, `analyze_method`, `transpile` and `transpile_method` still require exactly one method.
 
 ## Structured diagnostics
 
@@ -96,7 +100,7 @@ Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand 
 
 Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric identity and widening casts. The destination is the type of the enclosing expression. All narrowing casts are refused, including conversions from floating point to integers.
 
-For C# `void`, both `Method::return_type()` and `transpile_method` metadata use `PrimitiveType::Unit` (Rust `()`). This type is only valid as a method result. Exhaustive matches must handle this variant and `Statement::ReturnVoid` for bare returns. Fallthrough needs no synthetic statement. Scalar return signatures and `Statement::Return(Expr)` are unchanged.
+For C# `void`, both `Method::return_type()` and `transpile_method` metadata use `PrimitiveType::Unit` (Rust `()`). A statement calling a void method also has this result type. It cannot be used as a scalar. Exhaustive matches must handle this variant and `Statement::ReturnVoid` for bare returns. Fallthrough needs no synthetic statement. Scalar return signatures and `Statement::Return(Expr)` are unchanged.
 
 Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Handle `Statement::Break` and `Statement::Continue` as jumps to the nearest loop exit and condition respectively. A lowered `for` includes the checked update immediately before each matching `continue` and on normal fallthrough. Break and return bypass it.
 

@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **16 supported**, **10 partial**, **22 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **16 supported**, **11 partial**, **21 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -18,7 +18,7 @@ Tracked features: **16 supported**, **10 partial**, **22 unsupported**. These ar
 | --- | --- | --- |
 | [one public static method](#feature-one-public-static-method) | Supported | The class is a C# wrapper and is not emitted. |
 | [expression-bodied methods](#feature-expression-bodied-methods) | Supported | The expression is checked against the return type and emitted like a return. |
-| [multiple methods](#feature-multiple-methods) | Partial | The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads and calls are refused. The CLI and single-method APIs require exactly one method. |
+| [multiple methods](#feature-multiple-methods) | Partial | The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads are refused. The CLI and single-method APIs require exactly one method. |
 | [namespaces](#feature-namespaces) | Unsupported | A namespace around the class is refused. |
 | [using directives](#feature-using-directives) | Unsupported | A `using` directive is refused. |
 | [properties](#feature-properties) | Unsupported | A property is refused. |
@@ -29,7 +29,7 @@ Tracked features: **16 supported**, **10 partial**, **22 unsupported**. These ar
 | [simple attributes](#feature-simple-attributes) | Partial | A simple name is kept as metadata and is not emitted. Arguments and qualified names are refused. |
 | [snake_case names](#feature-snake-case-names) | Supported | Plain ASCII identifiers that map to non-keyword Rust names. PascalCase becomes snake_case; C# names stay case-sensitive and Rust name collisions are disambiguated. Escaped identifiers and non-ASCII names are refused. |
 | [primitive types](#feature-primitive-types) | Supported | `int`, `float`, `double`, and `bool`. |
-| [void methods](#feature-void-methods) | Supported | Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid. |
+| [void methods](#feature-void-methods) | Supported | Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment, decrement or program call. Void parameters, locals and value returns are invalid. |
 | [implicit numeric conversions](#feature-implicit-numeric-conversions) | Partial | `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported. |
 | [arrays](#feature-arrays) | Unsupported | An array type such as `int[]` is refused. |
 | [interfaces](#feature-interfaces) | Unsupported | An interface declaration is refused. |
@@ -54,7 +54,7 @@ Tracked features: **16 supported**, **10 partial**, **22 unsupported**. These ar
 | [remainder](#feature-remainder) | Supported | `%` promotes numeric operands to the wider type. A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor. |
 | [boolean && and \|\|](#feature-boolean-and) | Supported | The right operand of `&&` and `\|\|` is checked only on the path that evaluates it. |
 | [unary ! and -](#feature-unary-and) | Supported | Boolean negation and arithmetic negation. |
-| [method calls](#feature-method-calls) | Unsupported | Calling a method is refused. |
+| [method calls](#feature-method-calls) | Partial | The program API resolves unqualified calls to public static methods in the same class. Positional arguments evaluate left to right with implicit widening. Forward references and nested calls are allowed. Void calls require statement context or a void expression body. Qualified, instance, external, recursive and overloaded calls are refused. |
 | [member access](#feature-member-access) | Unsupported | Reading or writing a member through `.` is refused. |
 | [indexing](#feature-indexing) | Unsupported | An element access such as `value[0]` is refused. |
 | [casts](#feature-casts) | Partial | Explicit numeric casts allow `int` to `int`, `float`, or `double`, `float` to `float` or `double`, and `double` to `double`. Widening to `float` can round. Floating identity and widening preserve signed zero, infinity and NaN classification. All narrowing is refused, even for constants, so no saturating conversion is emitted for overflow, NaN or infinity. Casts involving `bool`, other types and checked or unchecked contexts are unsupported. |
@@ -109,7 +109,7 @@ pub fn add(a: i32, b: i32) -> i32 {
 
 ### multiple methods
 
-**Status: Partial.** The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads and calls are refused. The CLI and single-method APIs require exactly one method.
+**Status: Partial.** The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads are refused. The CLI and single-method APIs require exactly one method.
 
 **Example 1: Unsupported (rejected).**
 
@@ -335,7 +335,7 @@ public class Box { public static int Id(bool value) { return value; } }
 
 ### void methods
 
-**Status: Supported.** Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid.
+**Status: Supported.** Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment, decrement or program call. Void parameters, locals and value returns are invalid.
 
 **Example 1: Accepted.**
 
@@ -1187,9 +1187,46 @@ pub fn check(value: i32, flag: bool) -> i32 {
 
 ### method calls
 
-**Status: Unsupported.** Calling a method is refused.
+**Status: Partial.** The program API resolves unqualified calls to public static methods in the same class. Positional arguments evaluate left to right with implicit widening. Forward references and nested calls are allowed. Void calls require statement context or a void expression body. Qualified, instance, external, recursive and overloaded calls are refused.
 
-**Example 1: Unsupported (rejected).**
+**Example 1: Accepted.**
+
+```csharp
+public class Box { public static int Twice(int n) => Next(Next(n)); public static int Next(int n) => n+1; }
+```
+
+```rust
+pub fn twice(n: i32) -> i32 {
+    self::next(self::next(n))
+}
+
+pub fn next(n: i32) -> i32 {
+    i32::wrapping_add(n, 1)
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static void Run() { Step(); } public static void Step() {} }
+```
+
+```rust
+pub fn run() -> () {
+    self::step();
+}
+
+pub fn step() -> () {
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Loop() => Loop(); }
+```
+
+**Example 4: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static int Call(int value) { return System.Math.Abs(value); } }

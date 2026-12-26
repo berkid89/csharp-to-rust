@@ -140,7 +140,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "void methods",
-        "Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid.",
+        "Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment, decrement or program call. Void parameters, locals and value returns are invalid.",
         &[],
         &[
             accept("public class Box { public static void Run() { return; } }"),

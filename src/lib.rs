@@ -321,7 +321,7 @@ pub fn transpile_method(source: &str) -> Result<TranspiledMethod, Error> {
 }
 
 /// Check one class containing one or more distinct public static methods.
-/// Overloads and calls are unsupported. See [`analyze_method`] for single-method input.
+/// Unqualified same-class calls are supported. Overloads and recursion are refused. See [`analyze_method`] for single-method input.
 ///
 /// ```
 /// use csharp_to_rust::{analyze_program, emit_program};
