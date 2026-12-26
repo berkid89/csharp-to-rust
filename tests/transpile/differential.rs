@@ -1,0 +1,225 @@
+use std::fmt::Write;
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn build(dir: &Path, source: &str) -> Output {
+    fs::write(dir.join("Program.cs"), source).unwrap();
+    Command::new("dotnet")
+        .current_dir(dir)
+        .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+        .env("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", "true")
+        .args([
+            "build",
+            "--nologo",
+            "--verbosity",
+            "quiet",
+            "--no-incremental",
+            "--configfile",
+            "NuGet.Config",
+        ])
+        .output()
+        .expect("install the .NET 10 SDK and put dotnet on PATH")
+}
+
+fn log(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+#[ignore = "requires the .NET 10 SDK"]
+fn compare_with_roslyn() {
+    let dir = std::env::temp_dir().join(format!("cs2rs-differential-{}", std::process::id()));
+    fs::create_dir(&dir).expect("create fresh differential test directory");
+    fs::write(
+        dir.join("NuGet.Config"),
+        "<configuration><packageSources><clear/></packageSources></configuration>",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Oracle.csproj"),
+        r#"<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>net10.0</TargetFramework>
+            <UseAppHost>false</UseAppHost>
+            <NuGetAudit>false</NuGetAudit>
+            <CheckForOverflowUnderflow>false</CheckForOverflowUnderflow>
+        </PropertyGroup>
+    </Project>"#,
+    )
+    .unwrap();
+
+    let mut csharp = String::from(
+        r#"using System;
+class Program {
+    static string Show(int x) => x.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string Show(float x) => float.IsNaN(x) ? "NaN" : BitConverter.SingleToUInt32Bits(x).ToString("X8");
+    static string Show(double x) => double.IsNaN(x) ? "NaN" : BitConverter.DoubleToUInt64Bits(x).ToString("X16");
+    static void Main() {
+"#,
+    );
+    let mut classes = String::new();
+    let mut rust = String::new();
+    let mut main = String::new();
+    // Method names and argument lists use syntax shared by both languages.
+    for (name, ty, parameters, body, inputs) in [
+        (
+            "inc",
+            "int",
+            "int x",
+            "return x + 1;",
+            &["2147483647", "-1"][..],
+        ),
+        ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
+        (
+            "mul",
+            "int",
+            "int x",
+            "return x * 2;",
+            &["2147483647", "-2147483648"],
+        ),
+        (
+            "divide",
+            "int",
+            "int x, int y",
+            "return x / y;",
+            &["-7, 3", "7, -3", "-2147483648, 2"],
+        ),
+        (
+            "effects",
+            "int",
+            "bool flag",
+            "int x = 0; if (flag && x++ == 0) { x = x + 2; } if (flag || ++x > 0) { x = x + 4; } return x;",
+            &["true", "false"],
+        ),
+        (
+            "order",
+            "int",
+            "int x",
+            "return x++ * 10 + ++x;",
+            &["3", "-2"],
+        ),
+        (
+            "branch",
+            "int",
+            "int x",
+            "int y; if (x < 0) { y = -x; } else { y = x + 1; } return y;",
+            &["-8", "0"],
+        ),
+        (
+            "single",
+            "float",
+            "float x, float y",
+            "return x / y;",
+            &[
+                "1.0, 3.0",
+                "-0.0, 1.0",
+                "0.0, 1.0",
+                "1.0, 0.0",
+                "-1.0, 0.0",
+                "0.0, 0.0",
+            ],
+        ),
+        (
+            "wide",
+            "double",
+            "double x, double y",
+            "return x / y;",
+            &[
+                "1.0, 3.0",
+                "-0.0, 1.0",
+                "0.0, 1.0",
+                "1.0, 0.0",
+                "-1.0, 0.0",
+                "0.0, 0.0",
+            ],
+        ),
+    ] {
+        let source = format!(
+            "public class C{name} {{ public static {ty} {name}({parameters}) {{ {body} }} }}"
+        );
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{source}: {e}")));
+        writeln!(classes, "{source}").unwrap();
+        for args in inputs {
+            let call = format!("{name}({args})");
+            let cs_args = if ty == "float" {
+                args.split(", ")
+                    .map(|arg| format!("(float)({arg})"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            } else {
+                args.to_string()
+            };
+            writeln!(
+                csharp,
+                r#"Console.WriteLine("{call} = " + Show(C{name}.{name}({cs_args})));"#
+            )
+            .unwrap();
+            writeln!(main, "let v = {call};").unwrap();
+            let value = match ty {
+                "float" => {
+                    r#"if v.is_nan() { "NaN".to_string() } else { format!("{:08X}", v.to_bits()) }"#
+                }
+                "double" => {
+                    r#"if v.is_nan() { "NaN".to_string() } else { format!("{:016X}", v.to_bits()) }"#
+                }
+                _ => "v",
+            };
+            writeln!(main, r#"println!("{call} = {{}}", {value});"#).unwrap();
+        }
+    }
+    csharp.push_str("} }\n");
+    csharp.push_str(&classes);
+    let output = build(&dir, &csharp);
+    assert!(output.status.success(), "C# build failed: {}", log(&output));
+    let oracle = Command::new("dotnet")
+        .current_dir(&dir)
+        .arg("bin/Debug/net10.0/Oracle.dll")
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "C# execution failed: {}",
+        log(&oracle)
+    );
+    let expected = String::from_utf8(oracle.stdout).unwrap();
+    let actual = super::check_rust("differential", &rust, Some(&main));
+    assert_eq!(
+        actual.lines().collect::<Vec<_>>(),
+        expected.lines().collect::<Vec<_>>(),
+        "Rust vs C#"
+    );
+
+    let mut invalid = String::from("class Program { static void Main() {} }\n");
+    let examples = [
+        ("CS0165", "{ int x = 1; } { int x; return x; }"),
+        ("CS0220", "return 2147483647 + 1;"),
+        ("CS0020", "return 5 / (2 - 2);"),
+    ];
+    for (code, body) in examples {
+        let source = format!("public class {code} {{ public static int F() {{ {body} }} }}");
+        assert!(
+            super::transpile(&source).is_err(),
+            "unexpected acceptance: {source}"
+        );
+        writeln!(invalid, "#line 1 \"{code}.cs\"\n{source}").unwrap();
+    }
+    let rejected = build(&dir, &invalid);
+    let diagnostics = log(&rejected);
+    assert!(!rejected.status.success(), "Roslyn accepted {invalid}");
+    for (code, body) in examples {
+        assert!(
+            diagnostics
+                .lines()
+                .any(|line| line.contains(&format!("{code}.cs(1,"))
+                    && line.contains(&format!(" {code}:"))),
+            "missing {code} for {body}: {diagnostics}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

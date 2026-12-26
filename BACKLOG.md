@@ -46,7 +46,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-003 · P0 · S · Done — Validate floating literal edge cases**
   - `check_real` now validates finite range at the declared precision. Generated Rust matched Roslyn on 14 bit-pattern checks. Test `.5f`, `1e-3F`, digit separators, suffixed integer-looking floats, exponent overflow/underflow and negative zero. Check the C# reference compiler when available; reject valid forms outside the subset rather than inventing values.
   - Acceptance: emitted Rust compiles and finite values/signs match C#; out-of-range or Rust-inexpressible inputs are either correctly normalized or explicitly refused. Keep `m/M` decimal refusal.
-- [ ] **CS2RS-004 · P0 · M · Ready — Add .NET/Rust differential conformance tests**
+- [x] **CS2RS-004 · P0 · M · Done — Add .NET/Rust differential conformance tests**
   - Extend, don't replace, the existing Rust compile/run helpers in `tests/transpile/main.rs`. Add a small opt-in test suite or script using a local .NET SDK and `rustc`, with deterministic fixture methods and no network at runtime.
   - Acceptance: compare results for integer wrap boundaries, safe integer division, bool short-circuit side effects, prefix/postfix order, float/f64 values (explicit NaN/Inf/signed-zero policy) and if/local behavior. Compare invalid examples against C# compilation when applicable. Return meaningful failures; document invocation and tool requirements. Default Rust-only tests must still work without .NET. Do not equate Rust panics with full catchable C# exception semantics.
 - [ ] **CS2RS-005 · P0 · S · Ready — Run CI before merge and on Windows**

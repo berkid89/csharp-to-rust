@@ -3,6 +3,7 @@ use std::process::Command;
 mod attributes;
 mod cli;
 mod control_flow;
+mod differential;
 mod literals;
 mod locals;
 mod methods;
@@ -24,7 +25,7 @@ fn assert_runs(name: &str, rust_source: &str, assertions: &str) {
     check_rust(name, rust_source, Some(assertions));
 }
 
-fn check_rust(name: &str, rust_source: &str, assertions: Option<&str>) {
+fn check_rust(name: &str, rust_source: &str, assertions: Option<&str>) -> String {
     let dir = std::env::temp_dir().join(format!("csharp-to-rust-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let path = dir.join(format!("{name}.rs"));
@@ -67,5 +68,7 @@ fn check_rust(name: &str, rust_source: &str, assertions: Option<&str>) {
             "generated program failed for {name}: {}",
             String::from_utf8_lossy(&execution.stderr)
         );
+        return String::from_utf8(execution.stdout).unwrap();
     }
+    String::new()
 }
