@@ -125,8 +125,19 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020C | P2 | S | Done after 020B - Differential boundary matrix**
   - Expand the offline oracle to the full element, signed-zero, alias and failure matrix in the design. Separate exception and panic probes. Confirm default tests run without .NET.
   - Verified on `codex/cs2rs-001` after `7471456`. With dotnet absent from PATH, 88 standard tests and 9 doctests passed and both opt-in tests were skipped. Formatting, generated inventory and Clippy passed. With PATH restored, both offline Roslyn suites passed. The array matrix checks all four types and 48 isolated invalid accesses per Rust overflow mode with warnings denied. No change to supported syntax.
-- [ ] **CS2RS-020D | P3 | Design first | Depends on 020C - Composition and forwarding**
-  - Review a wider checked IR for scalar expressions, loops and lazy evaluation. Specify same-class array argument contracts separately before enabling forwarding.
+- [x] **CS2RS-020D | P3 | Design complete after 020C - Composition and forwarding**
+  - [Composition proposal](docs/array-design.md#cs2rs-020d-composition-proposal) against `cc93494` on `codex/cs2rs-001`. Reviewed the direct-return checker, scalar flow, loop lowering, call representation and emitter. Documentation only.
+  - **Review gate:** D1 through D4 are proposals. Do not start them until the versioned lowered body, private accessor metadata and scope rules receive approval. Each is a separate ticket with the standard implementation gates. D5 requires independent review even if D1 through D4 are approved.
+- [ ] **CS2RS-020D1 | P2 | S | Blocked on 020D review - Shared header and scope**
+  - Extract the shared array header and opt-in receiver registry. Reserve names across scalar and array bindings. Test nested shadowing, snake-case collisions, empty scalar context and identical direct-return output. Verify unchanged scalar metadata literals, exhaustive enum matches and existing negative diagnostics. No new public syntax.
+- [ ] **CS2RS-020D2 | P2 | M | Blocked on review and D1 - Checked scalar read operands**
+  - Add private prelude descriptors and typed accessor lowering to the existing expression checker and emitter. Keep the path internal. Test exact int indices, ordinal lookup, scalar result widening, mutable index flow, helper name collisions and copy-through-clone. Compile and run paired reads and guarded empty input. Reject bare arrays, writes, nested array indices and calls.
+- [ ] **CS2RS-020D3 | P2 | M | Blocked on review and D2 - Opt-in summation API**
+  - Expose the versioned checked single-method API using shared block and loop checking. Compile-fail forged IR. Compare the documented sum with Roslyn for empty, singleton, mixed signs and wrapping totals in both Rust overflow modes. Require warnings denied, lazy guard and invalid assignment regressions before enabling this path. Update generated inventory and API examples.
+- [ ] **CS2RS-020D4 | P2 | S | Blocked on review and D3 - Flow and failure matrix**
+  - Extend the offline oracle across bool and floating reads, both short-circuit operators, ternaries, index side effects, while/for zero trips, continue updates, break and early return. Check skipped faults and evaluated negative and upper bounds independently. Require specific C# exceptions and Rust failures, never compile failures or unrelated crashes. Verify default tests without .NET.
+- [ ] **CS2RS-020D5 | P3 | Separate design review after D4 - Borrowed forwarding**
+  - Specify versioned program argument nodes, ordered shared reborrows and scalar evaluation. Require cases for duplicate aliases, forward calls, mixed argument side effects, first-fault order, exact element mismatch, recursion and escape rejection. No implementation until this separate design is approved. Mutation and allocation remain outside D1 through D5.
 - [ ] **CS2RS-020E | P3 | Design first | Depends on 020 review - Mutation and reference semantics**
   - Specify identity, nullability, alias-observable writes and rebinding using same-array counterexamples. No automatic exclusive borrows.
 - [ ] **CS2RS-020F | P3 | Design first | Depends on 020E - Allocation and escaping arrays**
