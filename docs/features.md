@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **13 supported**, **8 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **13 supported**, **9 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -41,7 +41,8 @@ Tracked features: **13 supported**, **8 partial**, **24 unsupported**. These are
 | [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Only plain assignment accepts implicit widening. Other compound operators are unsupported. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
-| [loops](#feature-loops) | Unsupported | `for`, `foreach`, `while`, and `do`. |
+| [while loops](#feature-while-loops) | Partial | A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused. |
+| [other loops](#feature-other-loops) | Unsupported | `for`, `foreach`, and `do` are refused. |
 | [switch statements](#feature-switch-statements) | Unsupported | A `switch` statement is refused. |
 | [local functions](#feature-local-functions) | Unsupported | A function declared inside a method is refused. |
 | [exception handling](#feature-exception-handling) | Unsupported | `try` and `catch` are refused. |
@@ -693,11 +694,67 @@ pub fn sign(value: i32) -> i32 {
 }
 ```
 
-<a id="feature-loops"></a>
+<a id="feature-while-loops"></a>
 
-### loops
+### while loops
 
-**Status: Unsupported.** `for`, `foreach`, `while`, and `do`.
+**Status: Partial.** A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused.
+
+**Example 1: Accepted.**
+
+```csharp
+public class Box { public static int Sum(int n) { int sum = 0; while (n > 0) { sum += n; n--; } return sum; } }
+```
+
+```rust
+pub fn sum(mut n: i32) -> i32 {
+    let mut sum: i32 = 0;
+    while n > 0 {
+        sum = i32::wrapping_add(sum, n);
+        n = i32::wrapping_sub(n, 1);
+    }
+    return sum;
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static int Last(int n) { int x; while ((x = n--) > 0) { } return x; } }
+```
+
+```rust
+pub fn last(mut n: i32) -> i32 {
+    let mut x: i32;
+    while ({ x = { let previous = n; n = i32::wrapping_sub(previous, 1); previous }; x }) > 0 {
+    }
+    return x;
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Stop(int n) { while (n > 0) { break; } return n; } }
+```
+
+**Example 4: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Skip(int n) { while (n > 0) { n--; continue; } return n; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Bad(int n) { while (n) n--; return n; } }
+```
+
+<a id="feature-other-loops"></a>
+
+### other loops
+
+**Status: Unsupported.** `for`, `foreach`, and `do` are refused.
 
 **Example 1: Unsupported (rejected).**
 
@@ -712,12 +769,6 @@ public class Box { public static int Sum(int value) { foreach (int i in new int[
 ```
 
 **Example 3: Unsupported (rejected).**
-
-```csharp
-public class Box { public static int Sum(int value) { while (value > 0) { return value; } return 0; } }
-```
-
-**Example 4: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static int Sum(int value) { do { return value; } while (value > 0); } }

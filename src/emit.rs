@@ -45,6 +45,14 @@ pub(crate) fn emit_statement(statement: &Statement, out: &mut String, depth: usi
             emit_braced(statement, out, depth);
             out.push('\n');
         }
+        Statement::While { condition, body } => {
+            indent(out, depth);
+            out.push_str("while ");
+            emit_expr(condition, out);
+            out.push(' ');
+            emit_braced(body, out, depth);
+            out.push('\n');
+        }
         Statement::If {
             condition,
             consequence,

@@ -67,6 +67,8 @@ Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand 
 
 Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric identity and widening casts. The destination is the type of the enclosing expression. All narrowing casts are refused, including conversions from floating point to integers.
 
+Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Loop transfers such as `break` and `continue` remain unsupported.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

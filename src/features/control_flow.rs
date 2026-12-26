@@ -120,6 +120,54 @@ pub(crate) fn check_if<'src>(
     })
 }
 
+pub(crate) fn check_while<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &mut Scope<'src>,
+    return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Statement, String> {
+    let condition = node
+        .child_by_field_name("condition")
+        .ok_or_else(|| format!("while is missing its condition at {}", location(node)))?;
+    let body = node
+        .child_by_field_name("body")
+        .ok_or_else(|| format!("while is missing its body at {}", location(node)))?;
+    let checked = check_expression(condition, source, scope, flow.clone(), needs_mut)?;
+    expect_type(checked.expr.ty, PrimitiveType::Bool, condition)?;
+
+    // The first test cannot rely on writes from any previous iteration.
+    let mut repeat = checked.when_true;
+    let body = if concrete(body).kind() == "empty_statement" {
+        Statement::Block(Vec::new())
+    } else {
+        check_branch(body, source, scope, return_type, &mut repeat, needs_mut)?
+    };
+    // Without break, normal exit always passes through the false condition.
+    // A write reaching the next test may repeat, but never proves initialization
+    // on the zero-iteration path. Block locals have already left scope.
+    let mut exit = checked.when_false;
+    if repeat.reachable {
+        for &name in repeat.assigned.iter().chain(&repeat.maybe) {
+            if !flow.assigned.contains(name) && !flow.maybe.contains(name) {
+                let binding = scope
+                    .lookup(name)
+                    .expect("loop exit retains only outer bindings");
+                needs_mut.insert(binding.rust_name.clone());
+                if !exit.assigned.contains(name) {
+                    exit.maybe.insert(name);
+                }
+            }
+        }
+    }
+    *flow = exit;
+    Ok(Statement::While {
+        condition: checked.expr,
+        body: Box::new(body),
+    })
+}
+
 pub(crate) fn check_branch<'src>(
     node: Node,
     source: &'src str,
@@ -175,7 +223,7 @@ pub(crate) fn emit_braced(statement: &Statement, out: &mut String, depth: usize)
     out.push('}');
 }
 
-use super::{Feature, accept, reject, row};
+use super::{Feature, accept, invalid, reject, row};
 
 pub(crate) const ROWS: &[Feature] = &[
     row(
@@ -187,23 +235,37 @@ pub(crate) const ROWS: &[Feature] = &[
         )],
     ),
     row(
-        "loops",
-        "`for`, `foreach`, `while`, and `do`.",
+        "while loops",
+        "A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused.",
+        &[],
         &[
-            "for_statement",
-            "foreach_statement",
-            "while_statement",
-            "do_statement",
+            accept(
+                "public class Box { public static int Sum(int n) { int sum = 0; while (n > 0) { sum += n; n--; } return sum; } }",
+            ),
+            accept(
+                "public class Box { public static int Last(int n) { int x; while ((x = n--) > 0) { } return x; } }",
+            ),
+            reject(
+                "public class Box { public static int Stop(int n) { while (n > 0) { break; } return n; } }",
+            ),
+            reject(
+                "public class Box { public static int Skip(int n) { while (n > 0) { n--; continue; } return n; } }",
+            ),
+            invalid(
+                "public class Box { public static int Bad(int n) { while (n) n--; return n; } }",
+            ),
         ],
+    ),
+    row(
+        "other loops",
+        "`for`, `foreach`, and `do` are refused.",
+        &["for_statement", "foreach_statement", "do_statement"],
         &[
             reject(
                 "public class Box { public static int Sum(int value) { for (int i = 0; i < value; i++) { return i; } return 0; } }",
             ),
             reject(
                 "public class Box { public static int Sum(int value) { foreach (int i in new int[] { value }) { return i; } return 0; } }",
-            ),
-            reject(
-                "public class Box { public static int Sum(int value) { while (value > 0) { return value; } return 0; } }",
             ),
             reject(
                 "public class Box { public static int Sum(int value) { do { return value; } while (value > 0); } }",

@@ -353,6 +353,48 @@ class Program {
             "return (double)x;",
             &["-0.0", "1.0"],
         ),
+        (
+            "loopsum",
+            "int",
+            "int n",
+            "int sum = 0; while (n > 0) { sum += n; n--; } return sum;",
+            &["0", "-1", "5"],
+        ),
+        (
+            "looptest",
+            "int",
+            "int n",
+            "int i = 0; while (i++ < n); return i;",
+            &["0", "3"],
+        ),
+        (
+            "looplast",
+            "int",
+            "int n",
+            "int x; while ((x = n--) > 0) { } return x;",
+            &["-2", "3"],
+        ),
+        (
+            "loopguard",
+            "int",
+            "int n",
+            "int x; int s = 0; while (n > 0 && (x = n--) > 0) s += x; return s;",
+            &["0", "4"],
+        ),
+        (
+            "loopexit",
+            "int",
+            "int n",
+            "int x; while (n-- > 0 || (x = n) > 0) { } return x;",
+            &["0", "3"],
+        ),
+        (
+            "loopnested",
+            "int",
+            "int n",
+            "int s = 0; while (n > 0) { var k = n--; while (k > 0) { k--; s++; } } return s;",
+            &["0", "4"],
+        ),
         ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
         (
             "mul",
@@ -515,6 +557,7 @@ class Program {
 
     let mut invalid = String::from("class Program { static void Main() {} }\n");
     let examples = [
+        ("CS0029", "while (1) { return 1; } return 0;"),
         ("CS0221", "return (int)2147483648.0;"),
         ("CS0030", "return (int)true;"),
         ("CS0266", "double x = 1.5; return x;"),

@@ -142,6 +142,13 @@ pub enum Statement {
     Expression(Expr),
     /// A nested block.
     Block(Vec<Statement>),
+    /// A precondition loop. The body may execute zero times.
+    While {
+        /// Boolean expression evaluated before every iteration.
+        condition: Expr,
+        /// Statement executed when the condition is true.
+        body: Box<Statement>,
+    },
     /// `if`, with an optional `else`.
     If {
         /// The condition. Its type is `bool`.
@@ -166,7 +173,7 @@ impl Statement {
                 consequence.always_returns()
                     && alternative.as_deref().is_some_and(Self::always_returns)
             }
-            Self::Let(_) | Self::Expression(_) => false,
+            Self::Let(_) | Self::Expression(_) | Self::While { .. } => false,
         }
     }
 }

@@ -531,3 +531,29 @@ fn explicit_cast_ir_distinguishes_identity_and_widening_from_coercion() {
     assert_eq!(input.ty(), PrimitiveType::I32);
     assert!(matches!(input.kind(), ExprKind::Name(name) if name == "x"));
 }
+
+#[test]
+fn while_ir_marks_repeated_outer_writes_but_not_fresh_body_locals() {
+    let method = analyze_method(
+        "public class C { public static int F(int n) {
+        int x; while (n > 0) { int y; y = n--; x = y; } x = 2; return x;
+    } }",
+    )
+    .unwrap();
+    let Statement::Let(outer) = &method.body()[0] else {
+        panic!("expected outer declaration")
+    };
+    assert!(outer[0].is_mutable());
+    assert!(method.parameters()[0].is_mutable());
+    let Statement::While { condition, body } = &method.body()[1] else {
+        panic!("expected while")
+    };
+    assert_eq!(condition.ty(), PrimitiveType::Bool);
+    let Statement::Block(statements) = body.as_ref() else {
+        panic!("expected block")
+    };
+    let Statement::Let(inner) = &statements[0] else {
+        panic!("expected inner declaration")
+    };
+    assert!(!inner[0].is_mutable());
+}

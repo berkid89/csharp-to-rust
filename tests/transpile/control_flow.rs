@@ -163,3 +163,66 @@ fn rejects_invalid_conditional_types_and_unproven_reads() {
         assert!(err.contains(reason), "{body}: {err}");
     }
 }
+
+#[test]
+fn while_checks_before_each_iteration_and_preserves_writes() {
+    let mut rust = String::new();
+    for method in [
+        "int Sum(int n) { int sum = 0; while (n > 0) { sum += n; n--; } return sum; }",
+        "int Counter(int n) { int i = 0; while (i < n) i++; return i; }",
+        "int Test(int n) { int i = 0; while (i++ < n); return i; }",
+        "int Last(int n) { int x; while ((x = n--) > 0) { } return x; }",
+        "int Scoped(int n) { int x; int sum = 0; while (n > 0) { int y; y = n--; x = y; sum += x; } x = 2; return sum + x; }",
+        "int Nested(int n) { int sum = 0; while (n > 0) { var k = n--; while (k > 0) { k--; sum++; } } return sum; }",
+        "int Guard(int n) { int x; int s = 0; while (n > 0 && (x = n--) > 0) s += x; return s; }",
+        "int Exit(int n) { int x; while (n-- > 0 || (x = n) > 0) { } return x; }",
+        "int Early(int n) { while (n > 0) { if (n == 2) return n; n--; } return -1; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{method}: {e}")));
+    }
+    super::assert_runs(
+        "while_loops",
+        &rust,
+        r#"
+        assert_eq!((sum(0), sum(5)), (0, 15));
+        assert_eq!((counter(-3), counter(5)), (0, 5));
+        assert_eq!((test(0), test(3)), (1, 4));
+        assert_eq!((last(-2), last(3)), (-2, 0));
+        assert_eq!((scoped(0), scoped(3)), (2, 8));
+        assert_eq!(nested(4), 10);
+        assert_eq!((guard(0), guard(3)), (0, 6));
+        assert_eq!((exit(0), exit(3)), (-1, -1));
+        assert_eq!((early(0), early(4)), (-1, 2));
+    "#,
+    );
+}
+
+#[test]
+fn while_rejects_unproven_flow_and_unsupported_transfers() {
+    for (body, reason) in [
+        (
+            "int x; while (n > 0) { x = n--; } return x;",
+            "not assigned on every path",
+        ),
+        (
+            "int x; while (n > 0 && (x = n--) > 0) { } return x;",
+            "not assigned on every path",
+        ),
+        (
+            "int x; while (x > 0) { x = 1; } return 0;",
+            "read before it is assigned",
+        ),
+        ("while (n > 0) { int x = n--; } return x;", "unknown name"),
+        ("while (n > 0) return n;", "does not return"),
+        ("while (true) { return n; }", "does not return"),
+        ("while (n) { n--; } return n;", "cannot use int where bool"),
+        ("while (n > 0) { break; } return n;", "break"),
+        ("while (n > 0) { n--; continue; } return n;", "continue"),
+        ("do { n--; } while (n > 0); return n;", "loops"),
+    ] {
+        let source = format!("public class C {{ public static int F(int n) {{ {body} }} }}");
+        let error = super::transpile(&source).unwrap_err();
+        assert!(error.contains(reason), "{body}: {error}");
+    }
+}
