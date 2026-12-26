@@ -379,3 +379,36 @@ fn folds_masked_shifts_and_bitwise_constants() {
     };
     assert!(matches!(expr.kind(), ExprKind::Integer(255)));
 }
+
+#[test]
+fn compound_assignment_stores_a_typed_read_before_the_rhs() {
+    for (token, expected) in [
+        ("+=", BinaryOp::Add),
+        ("-=", BinaryOp::Subtract),
+        ("*=", BinaryOp::Multiply),
+        ("/=", BinaryOp::Divide),
+        ("%=", BinaryOp::Remainder),
+    ] {
+        let source = format!(
+            "public class C {{ public static int F(int x) {{ return x {token} (x = 5); }} }}"
+        );
+        let method = analyze_method(&source).unwrap();
+        assert!(method.parameters()[0].is_mutable());
+        let Statement::Return(expr) = &method.body()[0] else {
+            panic!("expected return")
+        };
+        let ExprKind::Assign(target, stored) = expr.kind() else {
+            panic!("expected store")
+        };
+        let ExprKind::Binary(op, left, rhs) = stored.kind() else {
+            panic!("expected binary computation")
+        };
+        assert_eq!(expr.ty(), PrimitiveType::I32);
+        assert_eq!(stored.ty(), expr.ty());
+        assert_eq!(*op, expected);
+        assert!(matches!(left.kind(), ExprKind::Name(name) if name == target));
+        assert!(
+            matches!(rhs.kind(), ExprKind::Group(inner) if matches!(inner.kind(), ExprKind::Assign(name, _) if name == target))
+        );
+    }
+}

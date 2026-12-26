@@ -9,8 +9,9 @@ use crate::check::{
     raw_children, significant_children, unknown_name, unsupported_expression,
 };
 use crate::emit::{emit_expr, indent};
+use crate::features::operators::binary_type;
 use crate::features::types::{expect_type, map_type};
-use crate::ir::{Expr, ExprKind, Local, Statement, UpdateOp};
+use crate::ir::{BinaryOp, Expr, ExprKind, Local, Statement, UpdateOp};
 
 pub(crate) fn check_local<'src>(
     node: Node,
@@ -201,12 +202,20 @@ pub(crate) fn check_assignment<'src>(
         .child_by_field_name("operator")
         .ok_or_else(|| format!("assignment is missing an operator at {}", location(node)))?;
     let token = node_text(operator, source);
-    if token != "=" {
-        return Err(format!(
-            "compound assignment is not supported at {}",
-            location(operator)
-        ));
-    }
+    let compound = match token {
+        "=" => None,
+        "+=" => Some(BinaryOp::Add),
+        "-=" => Some(BinaryOp::Subtract),
+        "*=" => Some(BinaryOp::Multiply),
+        "/=" => Some(BinaryOp::Divide),
+        "%=" => Some(BinaryOp::Remainder),
+        _ => {
+            return Err(format!(
+                "unsupported assignment operator '{token}' at {}",
+                location(operator)
+            ));
+        }
+    };
     let left = node
         .child_by_field_name("left")
         .ok_or_else(|| format!("assignment is missing its target at {}", location(node)))?;
@@ -219,10 +228,37 @@ pub(crate) fn check_assignment<'src>(
         .ok_or_else(|| unknown_name(csharp_name, target))?;
     let rust_name = binding.rust_name.clone();
     let ty = binding.ty;
-    // The right-hand side runs before the variable changes.
+    if compound.is_some() {
+        // A write inside the RHS cannot initialize the value being read here.
+        require_assigned(&flow, csharp_name, target)?;
+    }
     let value = check_expression(right, source, scope, flow, needs_mut)?;
-    expect_type(value.expr.ty, ty, right)?;
     let mut after = value.after();
+    let stored = if let Some(op) = compound {
+        binary_type(op, token, ty, value.expr.ty, operator)?;
+        // A resolved name has no address side effects. Binary evaluation copies
+        // its old value before the RHS can write it, then Assign stores the result.
+        let old = Expr {
+            kind: ExprKind::Name(rust_name.clone()),
+            ty,
+        };
+        let rhs = if matches!(value.expr.kind, ExprKind::Binary(..)) {
+            // Preserve RHS precedence and floating-point association.
+            Expr {
+                kind: ExprKind::Group(Box::new(value.expr)),
+                ty,
+            }
+        } else {
+            value.expr
+        };
+        Expr {
+            kind: ExprKind::Binary(op, Box::new(old), Box::new(rhs)),
+            ty,
+        }
+    } else {
+        expect_type(value.expr.ty, ty, right)?;
+        value.expr
+    };
     write_binding(&mut after, csharp_name, &rust_name, needs_mut);
     // The stored value is a single result. Path-sensitive reads inside the
     // right-hand side stay inside that expression; the assignment itself does
@@ -230,7 +266,7 @@ pub(crate) fn check_assignment<'src>(
     // would hide those states from Rust's initializer check.
     Ok(Checked::value(
         Expr {
-            kind: ExprKind::Assign(rust_name, Box::new(value.expr)),
+            kind: ExprKind::Assign(rust_name, Box::new(stored)),
             ty,
         },
         after,
@@ -446,15 +482,23 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "assignment",
-        "Plain `=` to a parameter or local is supported. Compound assignment such as `+=` is refused.",
+        "Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported.",
         &[],
         &[
             accept(
                 "public class Box { public static int Set(int value) { value = value + 1; return value; } }",
             ),
-            reject(
+            accept(
                 "public class Box { public static int Set(int value) { value += 1; return value; } }",
             ),
+            accept(
+                "public class Box { public static int Capture(int x) { return x += (x = 5); } }",
+            ),
+            accept(
+                "public class Box { public static float Scale(float x, float y) { return x *= y + 1f; } }",
+            ),
+            reject("public class Box { public static float Mixed(float x) { return x += 1; } }"),
+            invalid("public class Box { public static int Read() { int x; return x += 1; } }"),
         ],
     ),
     row(

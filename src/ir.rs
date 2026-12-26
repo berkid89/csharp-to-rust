@@ -218,13 +218,14 @@ pub enum ExprKind {
     Real(String),
     /// `true` or `false`.
     Bool(bool),
-    /// Parentheses that were present in the C# source.
+    /// Source parentheses or grouping that preserves a compound assignment RHS.
     Group(Box<Expr>),
     /// A unary operator and its operand.
     Unary(UnaryOp, Box<Expr>),
     /// A binary operator and its operands, in source order.
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
-    /// Simple assignment. The string is the resolved Rust name of the target.
+    /// Assignment to a resolved Rust name. Arithmetic compound assignments
+    /// store a binary expression whose left operand reads that name.
     Assign(String, Box<Expr>),
     /// Prefix or postfix increment or decrement of a parameter or local.
     Update(UpdateOp, String),

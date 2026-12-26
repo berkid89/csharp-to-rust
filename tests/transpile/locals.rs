@@ -225,7 +225,7 @@ fn rejects_unassigned_reads_and_unsupported_updates() {
         ),
         (
             "int count; count += 1; return count;",
-            "compound assignment",
+            "local 'count' is read before it is assigned",
         ),
         (
             "bool ready = true; ++ready; return value;",
@@ -291,4 +291,64 @@ fn partial_assignment_does_not_make_a_sibling_mutable() {
         "public class C { public static int F(bool flag) { { int x; if (flag) { x = 1; } } { int x; x = 2; return x; } } }",
     ).unwrap();
     assert!(!rust.contains("let mut x:"), "{rust}");
+}
+
+#[test]
+fn compound_assignments_capture_the_left_value_and_return_the_store() {
+    let mut rust = String::new();
+    for method in [
+        "int Capture(int x) { int y = x += (x = 5); return y * 10 + x; }",
+        "int Chain(int x) { int y = 3; x += y *= 2; return x * 10 + y; }",
+        "int Post(int x) { return x -= x++; }",
+        "int Wrap(int x) { x += 1; return x; }",
+        "int Mul(int x) { return x *= 2; }",
+        "int Div(int x, int y) { return x /= y; }",
+        "int Rem(int x, int y) { x %= y; return x; }",
+        "float Scale(float x, float a, float b) { return x *= a + b; }",
+        "double Wide(double x) { x -= (x = 2.0); return x %= 3.0; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap());
+    }
+    let assertions = r#"
+        assert_eq!(capture(2), 77);
+        assert_eq!(chain(4), 106);
+        assert_eq!(post(4), 0);
+        assert_eq!(wrap(i32::MAX), i32::MIN);
+        assert_eq!(mul(i32::MAX), -2);
+        assert_eq!(div(-7, 3), -2);
+        assert_eq!(rem(-7, 3), -1);
+        for op in [div, rem] {
+            assert!(std::panic::catch_unwind(|| op(1, 0)).is_err());
+            assert!(std::panic::catch_unwind(|| op(i32::MIN, -1)).is_err());
+        }
+        assert_eq!(scale(2.0, 3.0, 4.0), 14.0);
+        assert_eq!(wide(-2.5), -1.5);
+    "#;
+    for checks in [true, false] {
+        super::check_rust_with_overflow("compound", &rust, Some(assertions), checks);
+    }
+}
+
+#[test]
+fn rejects_invalid_compound_assignments() {
+    for (statement, reason) in [
+        ("int y; y += (y = 1);", "read before it is assigned"),
+        (
+            "int y; if (flag) { y = 1; } y *= 2;",
+            "not assigned on every path",
+        ),
+        ("missing += 2;", "unknown name"),
+        ("x.Length += 1;", "member access"),
+        ("flag += true;", "cannot apply"),
+        ("x += 1.5f;", "implicit numeric conversions"),
+        ("float y = 1f; y /= 2.0;", "implicit numeric conversions"),
+        ("x &= 1;", "unsupported assignment"),
+    ] {
+        let source = format!(
+            "public class C {{ public static int F(int x, bool flag) {{ {statement} return x; }} }}"
+        );
+        let error = super::transpile(&source).unwrap_err();
+        assert!(error.contains(reason), "{statement}: {error}");
+    }
 }

@@ -38,7 +38,7 @@ Tracked features: **12 supported**, **6 partial**, **27 unsupported**. These are
 | [collections](#feature-collections) | Unsupported | A constructed collection type such as `List<int>` is refused. |
 | [locals](#feature-locals) | Supported | A local has an explicit primitive type. The initializer is optional. |
 | [definite assignment](#feature-definite-assignment) | Partial | A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment. |
-| [assignment](#feature-assignment) | Partial | Plain `=` to a parameter or local is supported. Compound assignment such as `+=` is refused. |
+| [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
 | [loops](#feature-loops) | Unsupported | `for`, `foreach`, `while`, and `do`. |
@@ -461,7 +461,7 @@ public class Box { public static int Read() { int count; return count; } }
 
 ### assignment
 
-**Status: Partial.** Plain `=` to a parameter or local is supported. Compound assignment such as `+=` is refused.
+**Status: Partial.** Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported.
 
 **Example 1: Accepted.**
 
@@ -476,10 +476,53 @@ pub fn set(mut value: i32) -> i32 {
 }
 ```
 
-**Example 2: Unsupported (rejected).**
+**Example 2: Accepted.**
 
 ```csharp
 public class Box { public static int Set(int value) { value += 1; return value; } }
+```
+
+```rust
+pub fn set(mut value: i32) -> i32 {
+    value = i32::wrapping_add(value, 1);
+    return value;
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static int Capture(int x) { return x += (x = 5); } }
+```
+
+```rust
+pub fn capture(mut x: i32) -> i32 {
+    { x = i32::wrapping_add(x, { x = 5; x }); x }
+}
+```
+
+**Example 4: Accepted.**
+
+```csharp
+public class Box { public static float Scale(float x, float y) { return x *= y + 1f; } }
+```
+
+```rust
+pub fn scale(mut x: f32, y: f32) -> f32 {
+    { x = x * (y + 1f32); x }
+}
+```
+
+**Example 5: Unsupported (rejected).**
+
+```csharp
+public class Box { public static float Mixed(float x) { return x += 1; } }
+```
+
+**Example 6: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Read() { int x; return x += 1; } }
 ```
 
 <a id="feature-increment-and-decrement"></a>

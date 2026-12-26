@@ -64,7 +64,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with all standard gates, Roslyn comparisons, overflow checks on and off, and a Rust 1.88 CLI output smoke test. Boolean bitwise operations, unsigned types and `>>>` remain unsupported. See README for exhaustive IR match changes.
   - Support `&`, `|`, `^`, `~`, `<<`, `>>`, with boolean non-short-circuit operators in a separate follow-up if necessary. C# masks shift counts; preserve arithmetic right shift and evaluation order. Explicitly decide whether `>>>` stays unsupported.
   - Acceptance: negative/large shift counts, sign bits, side-effect order, constants and type errors tested. Inventory states exact supported operators; no unsigned expansion in this ticket.
-- [ ] **CS2RS-008 · P1 · M · Depends: 001, 006 — Add compound assignment for supported arithmetic**
+- [x] **CS2RS-008 · P1 · M · Done (dependencies: 001, 006) — Add compound assignment for supported arithmetic**
+  - Verified on `codex/cs2rs-001` with the standard gates, CLI, Roslyn differential suite and both Rust overflow-check modes. Lowered to existing assignment and binary IR nodes. Only matching numeric locals and parameters are supported.
   - Add `+=`, `-=`, `*=`, `/=`, `%=` for existing matching scalar types targeting resolved parameters/locals only. Preserve C# value result, one target evaluation, left-to-right RHS side effects and mutability; reject narrowing or mixed-type forms until conversions are implemented.
   - Acceptance: compile/run statement and expression usages, nested RHS assignment and wrap/division cases; refuse unassigned/invalid targets and nonmatching types. Add typed IR coverage.
 - [ ] **CS2RS-009 · P1 · M · Depends: 001 — Add same-type conditional expressions `?:`**
