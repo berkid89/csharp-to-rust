@@ -88,6 +88,19 @@ Pass non-null, stable, zero-based vectors of `int`, `float`, `double` or `bool` 
 
 The CLI and scalar and program APIs still reject arrays. Nested array operations, calls, ranges, from-end indexing, nullable or default inputs, writes, allocation, forwarding and array results remain outside this API.
 
+### Compose reads with scalar control flow
+
+Use the versioned API for one scalar-returning method with at least one array parameter. The [summation example](docs/features.md#composed-array-reads) uses a classic loop and wrapping integer addition.
+
+```rust
+use csharp_to_rust::arrays::v2;
+let source = include_str!("examples/array_sum.cs");
+let checked = v2::analyze_method(source).unwrap();
+let rust = v2::emit_method(&checked);
+```
+
+Inspect `checked.accessors()` for generated bindings. When walking `checked.body()`, use `v2::read(expr)` for the operation, zero-based parameter position and optional checked index. Use `expr.ty()` for the read type. Scalar conversions can surround the read. Guards evaluate lazily. The same slice contract and bounds failures apply. Array operations inside indices and method calls remain unsupported.
+
 ## Structured diagnostics
 
 Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.

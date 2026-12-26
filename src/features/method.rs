@@ -283,28 +283,7 @@ fn check_body<'src>(
         mut scope,
         body,
     } = sig;
-    let mut needs_mut = HashSet::new();
-    let mut flow = Flow::with_parameters(&scope);
-    let statements = if body.kind() == "arrow_expression_clause" {
-        check_expression_body(body, source, &scope, &mut needs_mut, return_type)?
-    } else {
-        let statements = check_statements(
-            body,
-            source,
-            &mut scope,
-            return_type,
-            &mut flow,
-            &mut needs_mut,
-        )?;
-        if return_type != PrimitiveType::Unit && !statements.iter().any(Statement::always_returns) {
-            return Err(format!(
-                "method does not return a value on every path at {}",
-                location(body)
-            )
-            .into());
-        }
-        statements
-    };
+    let (statements, needs_mut) = check_method_body(body, source, &mut scope, return_type)?;
     for parameter in &mut parameters {
         parameter.mutable = needs_mut.contains(&parameter.rust_name);
     }
@@ -320,6 +299,31 @@ fn check_body<'src>(
         },
         scope.calls.targets.into_inner(),
     ))
+}
+
+pub(crate) fn check_method_body<'src>(
+    body: Node,
+    source: &'src str,
+    scope: &mut Scope<'src>,
+    return_type: PrimitiveType,
+) -> Result<(Vec<Statement>, HashSet<String>), Error> {
+    let mut needs_mut = HashSet::new();
+    let mut flow = Flow::with_parameters(scope);
+    let statements = if body.kind() == "arrow_expression_clause" {
+        check_expression_body(body, source, scope, &mut needs_mut, return_type)?
+    } else {
+        let statements =
+            check_statements(body, source, scope, return_type, &mut flow, &mut needs_mut)?;
+        if return_type != PrimitiveType::Unit && !statements.iter().any(Statement::always_returns) {
+            return Err(format!(
+                "method does not return a value on every path at {}",
+                location(body)
+            )
+            .into());
+        }
+        statements
+    };
+    Ok((statements, needs_mut))
 }
 
 pub(crate) fn method_body(method: Node) -> Result<Node, Error> {

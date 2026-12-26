@@ -53,7 +53,7 @@ Design mutation independently. For example, `a[0] = 1; return b[0];` observes al
 
 ## CS2RS-020D composition proposal
 
-Baseline `cc93494`. This section proposes a new opt-in path. The shipped API still checks direct returns only.
+The D1-D3 composition path is available through `arrays::v2`. The original array API still checks direct returns only. Forwarding remains deferred.
 
 ### First end-to-end example
 

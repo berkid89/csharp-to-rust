@@ -13,13 +13,8 @@ fn checked(method: &str) -> Result<(Vec<Statement>, Vec<Accessor>, String), Erro
         ..
     } = header(tree.root_node(), &source)?;
     scope.composition.set(true);
-    let mut writes = HashSet::new();
-    let statements = if body.kind() == "block" {
-        let mut flow = Flow::with_parameters(&scope);
-        crate::check::check_statements(body, &source, &mut scope, result, &mut flow, &mut writes)?
-    } else {
-        crate::features::method::check_expression_body(body, &source, &scope, &mut writes, result)?
-    };
+    let (statements, writes) =
+        crate::features::method::check_method_body(body, &source, &mut scope, result)?;
     for p in &mut parameters {
         p.mutable = writes.contains(&p.rust_name);
     }

@@ -52,6 +52,10 @@ mod emit;
 #[doc(hidden)]
 pub mod features;
 pub mod ir;
+/// Versioned read-only array APIs.
+pub mod arrays {
+    pub mod v2;
+}
 
 /// Machine-readable diagnostic category, independent of the display wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

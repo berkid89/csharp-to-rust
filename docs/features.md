@@ -1524,3 +1524,33 @@ pub fn at(values: &[f64], i: i32) -> f64 {
     values[usize::try_from(index).expect("negative or unrepresentable array index")]
 }
 ```
+
+### Composed array reads
+
+`arrays::v2::analyze_method` and `arrays::v2::emit_method` support one scalar-returning method with at least one array parameter. Use these same read-only inputs and bounds rules in scalar expressions, locals, branches and loops. Reads respect short-circuit and conditional evaluation. Scalar widening is allowed after a read. Index expressions must remain scalar-only. Calls, array writes, identity, allocation and forwarding remain unsupported.
+
+```csharp
+public class DataSum {
+    public static int Sum(int[] a) {
+        int total = 0;
+        for (int i = 0; i < a.Length; i++) total += a[i];
+        return total;
+    }
+}
+```
+
+```rust
+pub fn sum(a: &[i32]) -> i32 {
+    let length = i32::try_from(a.len()).expect("array length exceeds Int32");
+    let read = |index: i32| -> i32 { a[usize::try_from(index).expect("negative or unrepresentable array index")] };
+    let mut total: i32 = 0;
+    {
+        let mut i: i32 = 0;
+        while i < length {
+            total = i32::wrapping_add(total, read(i));
+            i = i32::wrapping_add(i, 1);
+        }
+    }
+    return total;
+}
+```

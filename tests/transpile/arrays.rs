@@ -315,3 +315,81 @@ fn array_header_preserves_output_and_scalar_diagnostics() {
         assert!(analyze_array_method(&input).is_err());
     }
 }
+
+pub(super) const SUM: &str = include_str!("../../examples/array_sum.cs");
+#[test]
+fn composed_array_methods() {
+    use csharp_to_rust::{arrays::v2, ir::Statement};
+    let sum = v2::analyze_method(SUM).unwrap();
+    assert_eq!(sum.csharp_name(), "Sum");
+    assert_eq!(sum.rust_name(), "sum");
+    assert_eq!(sum.return_type(), PrimitiveType::I32);
+    assert_eq!(sum.accessors().len(), 2);
+    assert!(analyze_array_method(SUM).is_err());
+    assert!(csharp_to_rust::analyze_method(SUM).is_err());
+    assert!(csharp_to_rust::analyze_program(SUM).is_err());
+    let at =
+        v2::analyze_method("class C {public static float At(int i,float[] a)=>a[i];}").unwrap();
+    let [Statement::Return(expr)] = at.body() else {
+        panic!()
+    };
+    let (operation, Some(index)) = v2::read(expr).unwrap() else {
+        panic!()
+    };
+    assert_eq!(operation, v2::Access::Index(1));
+    assert_eq!(index.ty(), PrimitiveType::I32);
+    assert_eq!(expr.ty(), PrimitiveType::F32);
+    assert_eq!(at.accessors()[0].access(), operation);
+    assert_eq!(at.accessors()[0].result_type(), expr.ty());
+    assert!(v2::read(index).is_none());
+    let guard = v2::analyze_method(
+        "class C { public static int Guard(int[] a,int i)=>i>=0 && i<a.Length ? a[i] : 0; }",
+    )
+    .unwrap();
+    let rust = format!(
+        "#![deny(warnings)]\n{}{}",
+        v2::emit_method(&sum),
+        v2::emit_method(&guard)
+    );
+    for checks in [true, false] {
+        super::check_rust_with_overflow(
+            "composed_sum",
+            &rust,
+            Some(
+                r#"
+assert_eq!(sum(&[]),0);
+assert_eq!(sum(&[7]),7);
+assert_eq!(sum(&[-1,5,-8]),-4);
+assert_eq!(sum(&[i32::MAX,1]),i32::MIN);
+assert_eq!(sum(&[i32::MIN,-1]),i32::MAX);
+assert_eq!(guard(&[],0),0);
+assert_eq!(guard(&[9],i32::MIN),0);
+assert_eq!(guard(&[9],i32::MAX),0);
+assert_eq!(guard(&[9],0),9);
+"#,
+            ),
+            checks,
+        );
+    }
+}
+#[test]
+fn composition_rejects_invalid_flow_and_array_uses() {
+    for body in [
+        "int x;if(a.Length>0)x=a[0];return x;",
+        "if(a.Length>0)return a[0];",
+        "a[0]=1;return 1;",
+        "a=null;return 1;",
+        "a=new int[2];return a.Length;",
+        "return a==a?1:2;",
+        "return F(a);",
+        "return a[a.Length];",
+        "int a=0;return a;",
+        "return a;",
+    ] {
+        let source = format!("class C {{ public static int F(int[] a) {{ {body} }} }}");
+        assert!(
+            csharp_to_rust::arrays::v2::analyze_method(&source).is_err(),
+            "{body}"
+        );
+    }
+}

@@ -181,6 +181,22 @@ Separate from the program inventory, `analyze_array_method` and `emit_array_meth
 ```rust
 {emitted}```"#
     )?;
+    let source = include_str!("array_sum.cs");
+    let checked = csharp_to_rust::arrays::v2::analyze_method(source)?;
+    let rust = csharp_to_rust::arrays::v2::emit_method(&checked);
+    writeln!(
+        out,
+        r#"
+### Composed array reads
+
+`arrays::v2::analyze_method` and `arrays::v2::emit_method` support one scalar-returning method with at least one array parameter. Use these same read-only inputs and bounds rules in scalar expressions, locals, branches and loops. Reads respect short-circuit and conditional evaluation. Scalar widening is allowed after a read. Index expressions must remain scalar-only. Calls, array writes, identity, allocation and forwarding remain unsupported.
+
+```csharp
+{source}```
+
+```rust
+{rust}```"#
+    )?;
     Ok(out)
 }
 

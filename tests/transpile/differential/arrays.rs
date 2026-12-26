@@ -24,6 +24,8 @@ class Program {
         }
     }
     static void Main() {
+        foreach(int[] sample in new int[][] {new int[0],new[]{7},new[]{-1,5,-8},new[]{int.MaxValue,1},new[]{int.MinValue,-1}})
+            Console.WriteLine(DataSum.Sum(sample));
         int[] items={10,20,30,40,int.MinValue,int.MaxValue};
         Probe("int",items,ReadInts.ReadInt,Data.Count,Alias.Pick,x=>x.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Probe("bool",new[]{true,false},ReadFlags.ReadFlag,Flags.SizeFlags,FlagsAlias.PickFlags,x=>x ? "1" : "0");
@@ -65,6 +67,7 @@ where T: std::panic::RefUnwindSafe {
         }
     }
 }
+for sample in [&[][..], &[7], &[-1,5,-8], &[i32::MAX,1], &[i32::MIN,-1]] {println!("{}",sum(sample));}
 let items=[10,20,30,40,i32::MIN,i32::MAX];
 probe("int",&items,read_int,count,pick,|x|x.to_string());
 probe("bool",&[true,false],read_flag,size_flags,pick_flags,|x|u8::from(x).to_string());
@@ -107,6 +110,9 @@ fn array_boundaries() {
             "class {name}Alias {{ public static {ty} Pick{name}({ty}[] a,{ty}[] b,int i)=>b[i]; }}"
         ));
     }
+    csharp.push_str(crate::arrays::SUM);
+    let sum = csharp_to_rust::arrays::v2::analyze_method(crate::arrays::SUM).unwrap();
+    rust.push_str(&csharp_to_rust::arrays::v2::emit_method(&sum));
     let expected = super::run_oracle(&dir, &csharp);
     let lines: Vec<_> = expected.lines().collect();
     assert_eq!(

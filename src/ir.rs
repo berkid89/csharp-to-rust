@@ -212,17 +212,7 @@ impl Statement {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Access {
-    Length(usize),
-    Index(usize),
-}
-
-pub(crate) struct Accessor {
-    pub(crate) access: Access,
-    pub(crate) name: String,
-    pub(crate) result: PrimitiveType,
-}
+pub(crate) use crate::arrays::v2::{Access, Accessor};
 
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
@@ -511,7 +501,7 @@ impl ArrayParameter {
     pub fn kind(&self) -> ParameterKind {
         self.kind
     }
-    /// Whether the scalar index expression writes this parameter.
+    /// Whether the body writes this parameter.
     pub fn is_mutable(&self) -> bool {
         self.mutable
     }
