@@ -1,4 +1,4 @@
-use csharp_to_rust::ir::{BinaryOp, ExprKind, Statement, UpdateOp};
+use csharp_to_rust::ir::{BinaryOp, ExprKind, Statement, UnaryOp, UpdateOp};
 use csharp_to_rust::{PrimitiveType, analyze_method, emit_rust, transpile, transpile_method};
 
 #[test]
@@ -341,4 +341,41 @@ fn remainder_preserves_operand_type() {
         expr.kind(),
         ExprKind::Binary(BinaryOp::Remainder, ..)
     ));
+}
+
+#[test]
+fn integer_bitwise_ir_distinguishes_boolean_and_integer_operators() {
+    for (token, op) in [
+        ("&", BinaryOp::BitAnd),
+        ("|", BinaryOp::BitOr),
+        ("^", BinaryOp::BitXor),
+        ("<<", BinaryOp::ShiftLeft),
+        (">>", BinaryOp::ShiftRight),
+    ] {
+        let source = format!(
+            "public class C {{ public static int F(int x, int n) {{ return ~x {token} n; }} }}"
+        );
+        let method = analyze_method(&source).unwrap();
+        let Statement::Return(expr) = &method.body()[0] else {
+            panic!("expected return")
+        };
+        let ExprKind::Binary(actual, left, _) = expr.kind() else {
+            panic!("expected binary operator")
+        };
+        assert_eq!(*actual, op);
+        assert_eq!(expr.ty(), PrimitiveType::I32);
+        assert!(matches!(left.kind(), ExprKind::Unary(UnaryOp::BitNot, _)));
+    }
+}
+
+#[test]
+fn folds_masked_shifts_and_bitwise_constants() {
+    let method = analyze_method(
+        "public class C { public static int F() { return ~((1 << -1) >> 33) & 255; } }",
+    )
+    .unwrap();
+    let Statement::Return(expr) = &method.body()[0] else {
+        panic!("expected return")
+    };
+    assert!(matches!(expr.kind(), ExprKind::Integer(255)));
 }

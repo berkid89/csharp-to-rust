@@ -60,7 +60,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with the standard gates, Roslyn differential suite and integer runtime tests with overflow checks on and off. Same-type numeric operands only. Integer runtime failures panic. Downstream exhaustive matches on `BinaryOp` need a `Remainder` arm.
   - Extend operator checking, typed IR, emission and inventory. Test negative operands, zero divisor, integer MIN/-1 semantics and constant-folded cases against C#; use explicit Rust operation/lowering as needed, not a blind token substitution. Float `%` only if semantics are verified.
   - Acceptance: supported examples test behavior with overflow checks on and off where relevant; invalid bool/mixed-type operands rejected.
-- [ ] **CS2RS-007 · P1 · M · Ready — Add bitwise operators and shifts for int**
+- [x] **CS2RS-007 · P1 · M · Done — Add bitwise operators and shifts for int**
+  - Verified on `codex/cs2rs-001` with all standard gates, Roslyn comparisons, overflow checks on and off, and a Rust 1.88 CLI output smoke test. Boolean bitwise operations, unsigned types and `>>>` remain unsupported. See README for exhaustive IR match changes.
   - Support `&`, `|`, `^`, `~`, `<<`, `>>`, with boolean non-short-circuit operators in a separate follow-up if necessary. C# masks shift counts; preserve arithmetic right shift and evaluation order. Explicitly decide whether `>>>` stays unsupported.
   - Acceptance: negative/large shift counts, sign bits, side-effect order, constants and type errors tested. Inventory states exact supported operators; no unsigned expansion in this ticket.
 - [ ] **CS2RS-008 · P1 · M · Depends: 001, 006 — Add compound assignment for supported arithmetic**

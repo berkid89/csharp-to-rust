@@ -250,6 +250,8 @@ pub enum UnaryOp {
     Negate,
     /// Boolean negation.
     Not,
+    /// Integer ones' complement (`~`).
+    BitNot,
 }
 
 /// A checked binary operator.
@@ -265,6 +267,16 @@ pub enum BinaryOp {
     Divide,
     /// `%` (truncating remainder).
     Remainder,
+    /// Integer `&`.
+    BitAnd,
+    /// Integer `|`.
+    BitOr,
+    /// Integer `^`.
+    BitXor,
+    /// Left shift using the low five count bits.
+    ShiftLeft,
+    /// Arithmetic right shift using the low five count bits.
+    ShiftRight,
     /// `<`.
     Less,
     /// `<=`.

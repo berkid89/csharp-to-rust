@@ -59,6 +59,8 @@ cargo run --example transpile
 
 The IR is owned data produced by the semantic checker. Library users can inspect it, but they cannot build or change a method that skipped checking. It is an early public API and may change in future `0.x` releases.
 
+Downstream code that matches operators exhaustively must handle `UnaryOp::BitNot` and the `BinaryOp` variants `BitAnd`, `BitOr`, `BitXor`, `ShiftLeft`, and `ShiftRight`. These operate on signed 32-bit integers. The boolean operators `Not`, `And`, and `Or` keep their existing meanings.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

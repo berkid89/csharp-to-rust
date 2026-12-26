@@ -36,6 +36,11 @@ pub(crate) fn check_binary<'src>(
         "*" => Multiply,
         "/" => Divide,
         "%" => Remainder,
+        "&" => BitAnd,
+        "|" => BitOr,
+        "^" => BitXor,
+        "<<" => ShiftLeft,
+        ">>" => ShiftRight,
         "<" => Less,
         "<=" => LessEqual,
         ">" => Greater,
@@ -106,7 +111,13 @@ pub(crate) fn check_binary<'src>(
             Divide => left_value.checked_div(right_value),
             // Roslyn folds int.MinValue % -1 to zero even though runtime rem throws.
             Remainder => Some(left_value.wrapping_rem(right_value)),
-            _ => unreachable!("only arithmetic returns int"),
+            BitAnd => Some(left_value & right_value),
+            BitOr => Some(left_value | right_value),
+            BitXor => Some(left_value ^ right_value),
+            // Wrapping shifts use the low five bits even for negative counts.
+            ShiftLeft => Some(left_value.wrapping_shl(right_value as u32)),
+            ShiftRight => Some(left_value.wrapping_shr(right_value as u32)),
+            _ => unreachable!("unexpected integer operator"),
         };
         let expr = checked_integer_constant(value, node)?;
         return Ok(Checked {
@@ -146,6 +157,7 @@ pub(crate) fn binary_type(
 
     match operator {
         Add | Subtract | Multiply | Divide | Remainder if left.is_numeric() => Ok(left),
+        BitAnd | BitOr | BitXor | ShiftLeft | ShiftRight if left == PrimitiveType::I32 => Ok(left),
         Less | LessEqual | Greater | GreaterEqual if left.is_numeric() => Ok(PrimitiveType::Bool),
         Equal | NotEqual => Ok(PrimitiveType::Bool),
         And | Or if left == PrimitiveType::Bool => Ok(PrimitiveType::Bool),
@@ -168,7 +180,7 @@ pub(crate) fn check_prefix<'src>(
     match token {
         "++" => check_update(node, source, scope, flow, needs_mut, true, true),
         "--" => check_update(node, source, scope, flow, needs_mut, true, false),
-        "-" | "!" => check_prefix_operator(node, source, scope, flow, needs_mut, token),
+        "-" | "!" | "~" => check_prefix_operator(node, source, scope, flow, needs_mut, token),
         _ => Err(format!(
             "unsupported unary operator '{token}' at {}",
             location(node)
@@ -184,10 +196,11 @@ pub(crate) fn check_prefix_operator<'src>(
     needs_mut: &mut HashSet<String>,
     token: &str,
 ) -> Result<Checked<'src>, String> {
-    let operator = if token == "-" {
-        UnaryOp::Negate
-    } else {
-        UnaryOp::Not
+    let operator = match token {
+        "-" => UnaryOp::Negate,
+        "!" => UnaryOp::Not,
+        "~" => UnaryOp::BitNot,
+        _ => unreachable!("unexpected prefix operator"),
     };
     let operand = only_significant_child(node)?;
     // An immediately negated literal can spell int.MinValue without using a wider type.
@@ -205,6 +218,11 @@ pub(crate) fn check_prefix_operator<'src>(
                     when_true: operand.when_true,
                     when_false: operand.when_false,
                 });
+            }
+        }
+        UnaryOp::BitNot if operand.expr.ty == PrimitiveType::I32 => {
+            if let Some(value) = operand.expr.constant_integer() {
+                return Ok(Checked::value(Expr::integer(!value), operand.after()));
             }
         }
         UnaryOp::Not if operand.expr.ty == PrimitiveType::Bool => {
@@ -282,7 +300,7 @@ pub(crate) fn emit_unary(operator: UnaryOp, operand: &Expr, ty: PrimitiveType, o
     }
     out.push(match operator {
         UnaryOp::Negate => '-',
-        UnaryOp::Not => '!',
+        UnaryOp::Not | UnaryOp::BitNot => '!',
     });
     if matches!(operand.kind, ExprKind::Unary(..)) {
         emit_group(operand, out);
@@ -306,6 +324,8 @@ pub(crate) fn emit_binary(
         (PrimitiveType::I32, Multiply) => "wrapping_mul",
         (PrimitiveType::I32, Divide) => "checked_div",
         (PrimitiveType::I32, Remainder) => "checked_rem",
+        (PrimitiveType::I32, ShiftLeft) => "wrapping_shl",
+        (PrimitiveType::I32, ShiftRight) => "wrapping_shr",
         _ => {
             emit_infix_operand(operator, left, out);
             write!(out, " {} ", operator.token()).unwrap();
@@ -316,7 +336,14 @@ pub(crate) fn emit_binary(
     write!(out, "i32::{integer_method}(").unwrap();
     emit_argument(left, out);
     out.push_str(", ");
-    emit_argument(right, out);
+    if matches!(operator, ShiftLeft | ShiftRight) {
+        // Convert the count once, after evaluating the left operand.
+        out.push_str("i32::cast_unsigned(");
+        emit_argument(right, out);
+        out.push(')');
+    } else {
+        emit_argument(right, out);
+    }
     out.push(')');
     if matches!(operator, Remainder) {
         out.push_str(".expect(\"C# integer remainder by zero or overflow\")");
@@ -335,8 +362,13 @@ fn emit_argument(mut expr: &Expr, out: &mut String) {
 }
 
 fn emit_infix_operand(parent: BinaryOp, operand: &Expr, out: &mut String) {
-    if parent.is_comparison()
-        && matches!(operand.kind, ExprKind::Binary(child, ..) if child.is_comparison())
+    // An update emits a block, which Rust can parse as a statement before & or |.
+    if (matches!(
+        parent,
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor
+    ) && matches!(operand.kind, ExprKind::Update(..)))
+        || (parent.is_comparison()
+            && matches!(operand.kind, ExprKind::Binary(child, ..) if child.is_comparison()))
     {
         emit_group(operand, out);
     } else {
@@ -358,6 +390,11 @@ impl BinaryOp {
             Self::Multiply => "*",
             Self::Divide => "/",
             Self::Remainder => "%",
+            Self::BitAnd => "&",
+            Self::BitOr => "|",
+            Self::BitXor => "^",
+            Self::ShiftLeft => "<<",
+            Self::ShiftRight => ">>",
             Self::Less => "<",
             Self::LessEqual => "<=",
             Self::Greater => ">",
@@ -400,6 +437,23 @@ pub(crate) const ROWS: &[Feature] = &[
         &[accept(
             "public class Box { public static bool Check(int a, int b) { return a + 1 > b - 1 && a * 1 >= b / 1 && a < b && a <= b && a == b && a != b; } }",
         )],
+    ),
+    row(
+        "integer bitwise operators and shifts",
+        "`&`, `|`, `^`, `~`, `<<` and `>>` support only `int` operands. Shift counts use the low five bits, including negative counts. Left shift discards high bits and right shift extends the sign. Boolean `&`, `|`, `^`, unsigned types and `>>>` are unsupported.",
+        &[],
+        &[
+            accept(
+                "public class Box { public static int Mix(int a, int b) { return ~a & b ^ a | 1; } }",
+            ),
+            accept(
+                "public class Box { public static int Shift(int x, int n) { return (x << n) >> -1; } }",
+            ),
+            reject(
+                "public class Box { public static bool Both(bool a, bool b) { return a & b; } }",
+            ),
+            reject("public class Box { public static int Logical(int x) { return x >>> 1; } }"),
+        ],
     ),
     row(
         "remainder",

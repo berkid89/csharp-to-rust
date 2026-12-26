@@ -150,3 +150,59 @@ fn rejects_invalid_remainder_operands() {
         assert!(error.contains(reason), "{expr}: {error}");
     }
 }
+
+#[test]
+fn int_bits_mask_counts_and_evaluate_once_in_order() {
+    let mut rust = String::new();
+    for method in [
+        "int Left(int x, int n) => x << n;",
+        "int Right(int x, int n) => x >> n;",
+        "int Mix(int a, int b) => ~a & b ^ a | 1;",
+        "int Order(int x) => x++ << ++x;",
+        "int Effects(int x) => x++ & ++x;",
+        "int Mask(int x, int n) => x << (n | 1);",
+        "int Constant() => (1 << -1) >> 33;",
+        "int Literal(int x) => x >> -1;",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap());
+    }
+    let assertions = r#"
+        assert_eq!(left(1, -1), i32::MIN);
+        assert_eq!(left(i32::MAX, 33), -2);
+        assert_eq!(left(7, i32::MIN), 7);
+        assert_eq!(right(-5, 33), -3);
+        assert_eq!(right(i32::MIN, 32), i32::MIN);
+        assert_eq!(right(i32::MIN, i32::MAX), -1);
+        assert_eq!(literal(-5), -1);
+        assert_eq!(mix(6, 10), 15);
+        assert_eq!(order(3), 96);
+        assert_eq!(effects(3), 1);
+        assert_eq!(mask(2, 32), 4);
+        assert_eq!(constant(), -1073741824);
+    "#;
+    for checks in [true, false] {
+        super::check_rust_with_overflow("int_bits", &rust, Some(assertions), checks);
+    }
+}
+
+#[test]
+fn rejects_unsupported_bitwise_types_and_unsigned_shift() {
+    for (ty, expr, reason) in [
+        ("bool", "true & false", "cannot apply"),
+        ("bool", "true | false", "cannot apply"),
+        ("bool", "true ^ false", "cannot apply"),
+        ("bool", "~true", "cannot apply"),
+        ("float", "1f & 2f", "cannot apply"),
+        ("double", "~2.0", "cannot apply"),
+        ("int", "1 << true", "cannot apply"),
+        ("int", "1 >> 2.0", "cannot apply"),
+        ("int", "-1 >>> 1", "unsupported operator"),
+        ("int", "1U << 1", "unsupported integer suffix"),
+        ("int", "(1 << 31) - 1", "overflow in constant expression"),
+    ] {
+        let source = format!("public class C {{ public static {ty} F() => {expr}; }}");
+        let err = super::transpile(&source).unwrap_err();
+        assert!(err.contains(reason), "{expr}: {err}");
+    }
+}
