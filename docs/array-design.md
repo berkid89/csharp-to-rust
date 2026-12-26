@@ -1,6 +1,6 @@
 # CS2RS-020 | Read-only array parameters
 
-Reviewed against `865bd11`. CS2RS-020A implements only checked parameters and direct `.Length` returns through the opt-in API. Indexing and later proposals below remain unimplemented.
+Reviewed against `865bd11`. CS2RS-020A implements only checked parameters and direct `.Length` returns through the opt-in API. CS2RS-020B adds direct signed element reads. Later proposals remain unimplemented.
 
 ## First useful boundary
 
@@ -36,7 +36,7 @@ pub fn at(values: &[i32], i: i32) -> i32 {
 Propose `analyze_array_method(&str) -> Result<ir::ArrayMethod, Error>` and `emit_array_method(&ir::ArrayMethod) -> String`. For example, `let checked = analyze_array_method(source)?;` then `let rust = emit_array_method(&checked);`. Keep the CLI and existing method/program entry points scalar-only with their current diagnostics. Reuse class selection, modifiers, attributes, parameter name resolution, scalar checking and expression emission. Recognize array syntax only in the new parameter path. Keep `features/types.rs::map_type` scalar-only.
 
 - Expose read-only method and parameter accessors for original and resolved names, attributes, ordered parameters, scalar mutability and return type. A new non-exhaustive `ParameterKind` distinguishes `Scalar(PrimitiveType)` and `ReadOnlyArray(PrimitiveType)`. Exclude `Unit` in both through private checked construction. Resolve names across both kinds together. Reserve array names during scalar lookup so an array cannot enter arithmetic or be assigned as a scalar.
-- A private checked body exposes a non-exhaustive borrowed view with `Length { parameter }` and `Index { parameter, index: &Expr }`. The parameter is a stable ordinal into the method signature. The checker validates its kind, index type and result type. Only the checker creates emit-ready methods. Return `Error` with source spans for invalid types and unsupported nodes.
+- A private checked body exposes a non-exhaustive borrowed view with `Length { parameter }` and `Index { parameter, index: Expr }`. The parameter is a stable ordinal into the method signature. The checker validates its kind, index type and result type. Only the checker creates emit-ready methods. Return `Error` with source spans for invalid types and unsupported nodes.
 - At this revision `ir::Parameter::primitive_type()` and public `Parameter.primitive_type` in `TranspiledMethod` promise a scalar type. Replacing these with a general type or an option breaks callers. Adding fields to public metadata breaks struct literals. Extending `PrimitiveType` or `ExprKind` breaks exhaustive matches. Changing `ir::Method::parameters()`, `Program::methods()`, `Expr::ty()` or `Local::primitive_type()` to carry arrays would spread that change. Never report a slice as its element type. The separate entry point avoids those changes. Before general expression composition, review a versioned wider IR versus a coordinated breaking release.
 
 ## Rejections and later work

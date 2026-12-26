@@ -478,6 +478,7 @@ pub struct ArrayParameter {
     pub(crate) csharp_name: String,
     pub(crate) rust_name: String,
     pub(crate) kind: ParameterKind,
+    pub(crate) mutable: bool,
 }
 impl ArrayParameter {
     /// Original parameter spelling.
@@ -492,9 +493,9 @@ impl ArrayParameter {
     pub fn kind(&self) -> ParameterKind {
         self.kind
     }
-    /// Direct length returns never modify a parameter.
+    /// Whether the scalar index expression writes this parameter.
     pub fn is_mutable(&self) -> bool {
-        false
+        self.mutable
     }
 }
 
@@ -502,6 +503,13 @@ impl ArrayParameter {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum ArrayBody {
+    /// Read one scalar element after evaluating a signed index once.
+    Index {
+        /// Zero-based ordinal of the array parameter.
+        parameter: usize,
+        /// Checked C# int expression.
+        index: Expr,
+    },
     /// Read the length as an int.
     Length {
         /// Zero-based ordinal in the original parameter list.
@@ -514,7 +522,7 @@ pub enum ArrayBody {
 /// ```compile_fail
 /// use csharp_to_rust::ir::{ArrayBody, ArrayMethod};
 /// let invalid = ArrayMethod { csharp_name:String::new(), rust_name:String::new(),
-///     parameters:vec![], attributes:vec![], body:ArrayBody::Length{parameter:9} };
+///     parameters:vec![], attributes:vec![], result:csharp_to_rust::PrimitiveType::I32, body:ArrayBody::Length{parameter:9} };
 /// ```
 #[derive(Debug)]
 pub struct ArrayMethod {
@@ -523,6 +531,7 @@ pub struct ArrayMethod {
     pub(crate) attributes: Vec<String>,
     pub(crate) parameters: Vec<ArrayParameter>,
     pub(crate) body: ArrayBody,
+    pub(crate) result: PrimitiveType,
 }
 impl ArrayMethod {
     /// Original method name.
@@ -541,9 +550,9 @@ impl ArrayMethod {
     pub fn parameters(&self) -> &[ArrayParameter] {
         &self.parameters
     }
-    /// Length always returns a signed 32-bit integer.
+    /// Int for length, or the exact element type for indexing.
     pub fn return_type(&self) -> PrimitiveType {
-        PrimitiveType::I32
+        self.result
     }
     /// Checked direct return.
     pub fn body(&self) -> &ArrayBody {

@@ -541,7 +541,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "indexing",
-        "An element access such as `value[0]` is refused.",
+        "Scalar and program APIs refuse indexing. See the separate opt-in array reads below.",
         &["element_access_expression"],
         &[reject(
             "public class Box { public static int First(int value) { return (new int[] { value })[0]; } }",

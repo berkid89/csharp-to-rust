@@ -175,7 +175,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "arrays",
-        "Program and scalar APIs refuse arrays. See the separate opt-in array length example below.",
+        "Program and scalar APIs refuse arrays. See the separate opt-in array examples below.",
         &[],
         &[reject(
             "public class Box { public static int First(int[] value) { return 1; } }",

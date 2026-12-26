@@ -31,7 +31,7 @@ Tracked features: **16 supported**, **11 partial**, **21 unsupported**. These ar
 | [primitive types](#feature-primitive-types) | Supported | `int`, `float`, `double`, and `bool`. |
 | [void methods](#feature-void-methods) | Supported | Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment, decrement or program call. Void parameters, locals and value returns are invalid. |
 | [implicit numeric conversions](#feature-implicit-numeric-conversions) | Partial | `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported. |
-| [arrays](#feature-arrays) | Unsupported | Program and scalar APIs refuse arrays. See the separate opt-in array length example below. |
+| [arrays](#feature-arrays) | Unsupported | Program and scalar APIs refuse arrays. See the separate opt-in array examples below. |
 | [interfaces](#feature-interfaces) | Unsupported | An interface declaration is refused. |
 | [generics](#feature-generics) | Unsupported | A generic class is refused. |
 | [strings](#feature-strings) | Unsupported | The `string` type is refused. |
@@ -56,7 +56,7 @@ Tracked features: **16 supported**, **11 partial**, **21 unsupported**. These ar
 | [unary ! and -](#feature-unary-and) | Supported | Boolean negation and arithmetic negation. |
 | [method calls](#feature-method-calls) | Partial | The program API resolves unqualified calls to public static methods in the same class. Positional arguments evaluate left to right with implicit widening. Forward references and nested calls are allowed. Void calls require statement context or a void expression body. Qualified, instance, external, recursive and overloaded calls are refused. |
 | [member access](#feature-member-access) | Unsupported | Reading or writing a member through `.` is refused. |
-| [indexing](#feature-indexing) | Unsupported | An element access such as `value[0]` is refused. |
+| [indexing](#feature-indexing) | Unsupported | Scalar and program APIs refuse indexing. See the separate opt-in array reads below. |
 | [casts](#feature-casts) | Partial | Explicit numeric casts allow `int` to `int`, `float`, or `double`, `float` to `float` or `double`, and `double` to `double`. Widening to `float` can round. Floating identity and widening preserve signed zero, infinity and NaN classification. All narrowing is refused, even for constants, so no saturating conversion is emitted for overflow, NaN or infinity. Casts involving `bool`, other types and checked or unchecked contexts are unsupported. |
 | [conditional expressions](#feature-conditional-expressions) | Partial | `?:` requires a `bool` condition and two arms of the same supported primitive type. Only the selected arm runs. The checker tracks the true and false paths into each arm. Afterward, a local must be assigned on every path. A constant condition or a later test of the boolean result cannot prove assignment. |
 | [lambdas](#feature-lambdas) | Unsupported | A lambda expression is refused. |
@@ -475,7 +475,7 @@ public class Box { public static float Narrow(double x) { return x; } }
 
 ### arrays
 
-**Status: Unsupported.** Program and scalar APIs refuse arrays. See the separate opt-in array length example below.
+**Status: Unsupported.** Program and scalar APIs refuse arrays. See the separate opt-in array examples below.
 
 **Example 1: Unsupported (rejected).**
 
@@ -1248,7 +1248,7 @@ public class Box { public static int Max() { return int.MaxValue; } }
 
 ### indexing
 
-**Status: Unsupported.** An element access such as `value[0]` is refused.
+**Status: Unsupported.** Scalar and program APIs refuse indexing. See the separate opt-in array reads below.
 
 **Example 1: Unsupported (rejected).**
 
@@ -1497,9 +1497,9 @@ public class Box { public static bool Check() { return 2147483648 == 1; } }
 public enum Color { Red }
 ```
 
-## Opt-in array length
+## Opt-in array reads
 
-Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning exactly `int` from a bare array parameter's `.Length`. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. Indexing, allocation, writes and calls are unsupported.
+Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning `a.Length` as `int` or `a[i]` as the exact element type. Use a bare array parameter as the receiver. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. A single scalar `int` index runs once and may update scalar parameters. Negative indices fail checked conversion. Safe slice indexing checks the upper bound. Invalid indices panic in Rust and throw `IndexOutOfRangeException` in C#. Nested array operations, allocation, array writes and calls are unsupported.
 
 ```csharp
 public class Data { public static int Count(int[] values) => values.Length; }
@@ -1509,5 +1509,18 @@ public class Data { public static int Count(int[] values) => values.Length; }
 pub fn count(values: &[i32]) -> i32 {
     let values = i32::try_from(values.len()).expect("array length exceeds Int32");
     values
+}
+```
+
+```csharp
+public class Data { public static double At(double[] values, int i) => values[i]; }
+```
+
+```rust
+pub fn at(values: &[f64], i: i32) -> f64 {
+    let _ = i32::try_from(values.len()).expect("array length exceeds Int32");
+    let _ = i;
+    let index: i32 = i;
+    values[usize::try_from(index).expect("negative or unrepresentable array index")]
 }
 ```

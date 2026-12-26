@@ -98,6 +98,9 @@ fn array_lengths_reject_other_shapes() {
     for method in [
         "public static int[] F(int[] a)=>a;",
         "public static double F(int[] a)=>a.Length;",
+        "public static double F(int[] a)=>a[0];",
+        "public static int F(float[] a)=>a[0];",
+        "public static int F(int[] a,int i)=>a[i]+1;",
         "public int F(int[] a)=>a.Length;",
         "public static int F<T>(int[] a)=>a.Length;",
         "public static int F(int[] a){a[0]=1;return a.Length;}",
@@ -109,7 +112,21 @@ fn array_lengths_reject_other_shapes() {
         assert!(analyze_array_method(&source).is_err(), "{method}");
     }
     for expr in [
-        "a[0]",
+        "a[x++]++",
+        "a[0]=1",
+        "a[0]+=1",
+        "a[a[0]]",
+        "a[a.Length]",
+        "a[F(a,x)]",
+        "a[true]",
+        "a[1.0]",
+        "a[x,x]",
+        "a[^1]",
+        "a[0..1]",
+        "a[a]",
+        "a[i:x]",
+        "a[ref x]",
+        "(a)[x]",
         "a->Length",
         "a.LongLength",
         "a.Length+1",
@@ -156,5 +173,80 @@ fn array_lengths_are_opt_in() {
         | PrimitiveType::F64
         | PrimitiveType::Bool
         | PrimitiveType::Unit => {}
+    }
+}
+
+pub(super) const READS: &[&str] = &[
+    "class ReadInts { public static int ReadInt(int[] a,int i)=>a[i]; }",
+    "class ReadSingles { public static float ReadSingle(float[] a,int i)=>a[i]; }",
+    "class ReadDoubles { public static double ReadDouble(double[] a,int i)=>a[i]; }",
+    "class ReadFlags { public static bool ReadFlag(bool[] a,int i)=>a[i]; }",
+    "class Old { public static int Post(int[] a,int i)=>a[i++]; }",
+    "class New { public static int Pre(int[] a,int i)=>a[++i]; }",
+    "class Order { public static int Ordered(int[] a,int i) {return a[i++ + i];} }",
+    "class Alias { public static int Pick(int[] a,int[] b,int i)=>b[i]; }",
+];
+
+#[test]
+fn array_index_order_bounds_and_types() {
+    let mut rust = String::from("#![deny(warnings)]\n");
+    for source in READS {
+        rust.push_str(&emit_array_method(&analyze_array_method(source).unwrap()));
+    }
+    let m = analyze_array_method(
+        "class C { [Kernel] public static bool PickFlag(bool[] Index,int index)=>Index[index++]; }",
+    )
+    .unwrap();
+    assert_eq!(m.attributes(), ["Kernel"]);
+    assert_eq!(m.return_type(), PrimitiveType::Bool);
+    assert!(!m.parameters()[0].is_mutable());
+    assert!(m.parameters()[1].is_mutable());
+    assert_eq!(m.parameters()[1].rust_name(), "index_2");
+    let ArrayBody::Index {
+        parameter: 0,
+        index,
+    } = m.body()
+    else {
+        panic!()
+    };
+    assert_eq!(index.ty(), PrimitiveType::I32);
+    assert!(matches!(index.kind(),csharp_to_rust::ir::ExprKind::Update(_,name) if name=="index_2"));
+    let generated = emit_array_method(&m);
+    assert_eq!(generated.matches("wrapping_add").count(), 1);
+    rust.push_str(&generated);
+    for source in [
+        "class C { public static int Offset(int[] a,int i)=>a[(i+=1)]; }",
+        "class C { public static int Wrap(int[] a,int i)=>a[++i & 1]; }",
+        "class C { public static int Negative(int[] a)=>a[-1]; }",
+    ] {
+        rust.push_str(&emit_array_method(&analyze_array_method(source).unwrap()));
+    }
+    let checks = r#"
+        let a=[10,20,30,40];
+        assert_eq!(offset(&a,0),20);
+        assert_eq!(wrap(&a,i32::MAX),10);
+        assert!(std::panic::catch_unwind(||negative(&a)).is_err());
+        assert_eq!((read_int(&a,0),read_int(&a,3)),(10,40));
+        assert_eq!(read_single(&[-0.0],0).to_bits(),(-0.0f32).to_bits());
+        assert_eq!(read_double(&[3.25],0),3.25);
+        assert!(read_flag(&[true],0));
+        assert!(pick_flag(&[true,false],0));
+        assert_eq!(pick(&a,&a,2),30);
+        assert_eq!(pick(&[],&a,2),30);
+        assert_eq!((post(&a,1),pre(&a,1),ordered(&a,1)),(20,30,40));
+        for (slice,i,expected) in [
+            (&a[..],i32::MIN,"negative or unrepresentable array index"),
+            (&a[..],-1,"negative or unrepresentable array index"),
+            (&a[..],4,"index out of bounds"),
+            (&a[..],i32::MAX,"index out of bounds"),
+            (&a[..0],0,"index out of bounds"),
+        ] {
+            let failure=std::panic::catch_unwind(||read_int(slice,i)).unwrap_err();
+            let message=failure.downcast_ref::<String>().expect("expected bounds diagnostic");
+            assert!(message.contains(expected),"{message}");
+        }
+    "#;
+    for overflow in [true, false] {
+        super::check_rust_with_overflow("array_index", &rust, Some(checks), overflow);
     }
 }

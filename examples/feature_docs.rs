@@ -158,18 +158,28 @@ fn render() -> Result<String, Box<dyn Error>> {
     let source = "public class Data { public static int Count(int[] values) => values.Length; }";
     let method = csharp_to_rust::analyze_array_method(source)?;
     let rust = csharp_to_rust::emit_array_method(&method);
+    let read =
+        "public class Data { public static double At(double[] values, int i) => values[i]; }";
+    let emitted = csharp_to_rust::emit_array_method(&csharp_to_rust::analyze_array_method(read)?);
     writeln!(
         out,
-        r#"## Opt-in array length
+        r#"## Opt-in array reads
 
-Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning exactly `int` from a bare array parameter's `.Length`. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. Indexing, allocation, writes and calls are unsupported.
+Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning `a.Length` as `int` or `a[i]` as the exact element type. Use a bare array parameter as the receiver. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. A single scalar `int` index runs once and may update scalar parameters. Negative indices fail checked conversion. Safe slice indexing checks the upper bound. Invalid indices panic in Rust and throw `IndexOutOfRangeException` in C#. Nested array operations, allocation, array writes and calls are unsupported.
 
 ```csharp
 {source}
 ```
 
 ```rust
-{rust}```"#
+{rust}```
+
+```csharp
+{read}
+```
+
+```rust
+{emitted}```"#
     )?;
     Ok(out)
 }

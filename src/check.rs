@@ -93,6 +93,13 @@ impl<'src> Scope<'src> {
         }
     }
 
+    /// Import already resolved scalar names, including suffixes reserved by slice parameters.
+    pub(crate) fn from_bindings(bindings: Vec<Binding<'src>>) -> Self {
+        let mut scope = Self::new();
+        scope.frames[0].bindings = bindings;
+        scope
+    }
+
     // A later local in an enclosing scope would hide an earlier bare call.
     pub(crate) fn record_call(&self, name: &'src str) {
         for frame in &self.frames {

@@ -347,7 +347,7 @@ pub fn emit_program(program: &ir::Program) -> String {
     rust
 }
 
-/// Check a single direct Length return on a non-null, read-only scalar array.
+/// Check a direct Length or element return on a non-null, read-only scalar array.
 /// Existing scalar entry points continue to reject arrays.
 ///
 /// ```
@@ -361,7 +361,7 @@ pub fn analyze_array_method(source: &str) -> Result<ir::ArrayMethod, Error> {
 }
 
 /// Emit a Rust function borrowing each array as a slice. The generated function
-/// panics if any slice length exceeds the range of a C# int.
+/// panics if a slice length exceeds the range of a C# int or an index is out of bounds.
 pub fn emit_array_method(method: &ir::ArrayMethod) -> String {
     features::arrays::emit(method)
 }
