@@ -1,3 +1,4 @@
+use crate::Error;
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -19,7 +20,7 @@ pub(crate) fn check_binary<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     use BinaryOp::*;
 
     let token = node
@@ -51,9 +52,9 @@ pub(crate) fn check_binary<'src>(
         "&&" => And,
         "||" => Or,
         _ => {
-            return Err(format!(
-                "unsupported operator '{token}' at {}",
-                location(node)
+            return Err(Error::unsupported(
+                node,
+                format!("unsupported operator '{token}' at {}", location(node)),
             ));
         }
     };
@@ -122,7 +123,8 @@ pub(crate) fn check_binary<'src>(
                 return Err(format!(
                     "division by zero in constant expression at {}",
                     location(node)
-                ));
+                )
+                .into());
             }
             Divide => left_value.checked_div(right_value),
             // Roslyn folds int.MinValue % -1 to zero even though runtime rem throws.
@@ -159,15 +161,18 @@ pub(crate) fn binary_type(
     left: PrimitiveType,
     right: PrimitiveType,
     node: Node,
-) -> Result<PrimitiveType, String> {
+) -> Result<PrimitiveType, Error> {
     use BinaryOp::*;
 
     if left != right {
-        return Err(format!(
-            "cannot apply '{token}' to {} and {} at {}; implicit numeric conversions are not supported for this operator",
-            left.csharp(),
-            right.csharp(),
-            location(node)
+        return Err(Error::type_error(
+            node,
+            format!(
+                "cannot apply '{token}' to {} and {} at {}; implicit numeric conversions are not supported for this operator",
+                left.csharp(),
+                right.csharp(),
+                location(node)
+            ),
         ));
     }
 
@@ -177,10 +182,13 @@ pub(crate) fn binary_type(
         Less | LessEqual | Greater | GreaterEqual if left.is_numeric() => Ok(PrimitiveType::Bool),
         Equal | NotEqual => Ok(PrimitiveType::Bool),
         And | Or if left == PrimitiveType::Bool => Ok(PrimitiveType::Bool),
-        _ => Err(format!(
-            "cannot apply '{token}' to {} at {}",
-            left.csharp(),
-            location(node)
+        _ => Err(Error::type_error(
+            node,
+            format!(
+                "cannot apply '{token}' to {} at {}",
+                left.csharp(),
+                location(node)
+            ),
         )),
     }
 }
@@ -191,15 +199,15 @@ pub(crate) fn check_prefix<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let token = prefix_operator(node, source)?;
     match token {
         "++" => check_update(node, source, scope, flow, needs_mut, true, true),
         "--" => check_update(node, source, scope, flow, needs_mut, true, false),
         "-" | "!" | "~" => check_prefix_operator(node, source, scope, flow, needs_mut, token),
-        _ => Err(format!(
-            "unsupported unary operator '{token}' at {}",
-            location(node)
+        _ => Err(Error::unsupported(
+            node,
+            format!("unsupported unary operator '{token}' at {}", location(node)),
         )),
     }
 }
@@ -211,7 +219,7 @@ pub(crate) fn check_prefix_operator<'src>(
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
     token: &str,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let operator = match token {
         "-" => UnaryOp::Negate,
         "!" => UnaryOp::Not,
@@ -221,7 +229,7 @@ pub(crate) fn check_prefix_operator<'src>(
     let operand = only_significant_child(node)?;
     // An immediately negated literal can spell int.MinValue without using a wider type.
     if matches!(operator, UnaryOp::Negate) && operand.kind() == "integer_literal" {
-        return check_integer(operand, source, true).map(|expr| Checked::value(expr, flow));
+        return Ok(Checked::value(check_integer(operand, source, true)?, flow));
     }
 
     let operand = check_expression(operand, source, scope, flow, needs_mut)?;
@@ -252,10 +260,13 @@ pub(crate) fn check_prefix_operator<'src>(
             });
         }
         _ => {
-            return Err(format!(
-                "cannot apply '{token}' to {} at {}",
-                operand.expr.ty.csharp(),
-                location(node)
+            return Err(Error::type_error(
+                node,
+                format!(
+                    "cannot apply '{token}' to {} at {}",
+                    operand.expr.ty.csharp(),
+                    location(node)
+                ),
             ));
         }
     }
@@ -275,22 +286,25 @@ pub(crate) fn check_postfix<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let token = prefix_operator(node, source)?;
     match token {
         "++" => check_update(node, source, scope, flow, needs_mut, false, true),
         "--" => check_update(node, source, scope, flow, needs_mut, false, false),
-        "!" => Err(format!(
-            "null-forgiving expressions are not supported at {}",
-            location(node)
+        "!" => Err(Error::unsupported(
+            node,
+            format!(
+                "null-forgiving expressions are not supported at {}",
+                location(node)
+            ),
         )),
-        _ => Err(format!(
-            "unsupported unary operator '{token}' at {}",
-            location(node)
+        _ => Err(Error::unsupported(
+            node,
+            format!("unsupported unary operator '{token}' at {}", location(node)),
         )),
     }
 }
-pub(crate) fn prefix_operator<'a>(node: Node<'a>, source: &'a str) -> Result<&'a str, String> {
+pub(crate) fn prefix_operator<'a>(node: Node<'a>, source: &'a str) -> Result<&'a str, Error> {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.is_named() || child.is_extra() {
@@ -304,7 +318,8 @@ pub(crate) fn prefix_operator<'a>(node: Node<'a>, source: &'a str) -> Result<&'a
     Err(format!(
         "unary expression is missing an operator at {}",
         location(node)
-    ))
+    )
+    .into())
 }
 
 pub(crate) fn emit_unary(operator: UnaryOp, operand: &Expr, ty: PrimitiveType, out: &mut String) {

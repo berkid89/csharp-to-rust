@@ -1,3 +1,4 @@
+use crate::Error;
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -13,27 +14,29 @@ use crate::features::names::rust_name;
 use crate::features::types::{coerce, map_type};
 use crate::ir::{Method, Parameter, Statement};
 
-pub(crate) fn single_class(root: Node) -> Result<Node, String> {
+pub(crate) fn single_class(root: Node) -> Result<Node, Error> {
     let mut classes = Vec::new();
     for child in significant_children(root) {
         match child.kind() {
             "class_declaration" => classes.push(child),
             "namespace_declaration" | "file_scoped_namespace_declaration" => {
-                return Err(
+                return Err(Error::unsupported(
+                    child,
                     "namespaces are not supported; pass one class with one public static method"
                         .to_string(),
-                );
+                ));
             }
             "using_directive" => {
-                return Err(
-                    "using directives are not supported; pass one class with one public static method"
-                        .to_string(),
-                );
+                return Err(Error::unsupported(child, "using directives are not supported; pass one class with one public static method"
+                        .to_string()));
             }
             other => {
-                return Err(format!(
-                    "unsupported top-level item '{other}' at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "unsupported top-level item '{other}' at {}",
+                        location(child)
+                    ),
                 ));
             }
         }
@@ -44,43 +47,53 @@ pub(crate) fn single_class(root: Node) -> Result<Node, String> {
             reject_extra_class_syntax(*class)?;
             Ok(*class)
         }
-        [] => Err("expected one class with one public static method, found no class".to_string()),
-        _ => Err(format!("expected one class, found {}", classes.len())),
+        [] => Err(
+            "expected one class with one public static method, found no class"
+                .to_string()
+                .into(),
+        ),
+        _ => Err(format!("expected one class, found {}", classes.len()).into()),
     }
 }
 
-pub(crate) fn reject_extra_class_syntax(class: Node) -> Result<(), String> {
+pub(crate) fn reject_extra_class_syntax(class: Node) -> Result<(), Error> {
     for child in significant_children(class) {
         match child.kind() {
             "modifier" | "identifier" | "declaration_list" => {}
             "attribute_list" => {
-                return Err(format!(
-                    "attributes on classes are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "attributes on classes are not supported at {}",
+                        location(child)
+                    ),
                 ));
             }
             "type_parameter_list" | "type_parameter_constraints_clause" => {
-                return Err(format!(
-                    "generic classes are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("generic classes are not supported at {}", location(child)),
                 ));
             }
             "base_list" => {
-                return Err(format!(
-                    "base classes are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("base classes are not supported at {}", location(child)),
                 ));
             }
             "parameter_list" => {
-                return Err(format!(
-                    "primary constructors are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "primary constructors are not supported at {}",
+                        location(child)
+                    ),
                 ));
             }
             other => {
-                return Err(format!(
-                    "unsupported class syntax '{other}' at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("unsupported class syntax '{other}' at {}", location(child)),
                 ));
             }
         }
@@ -88,7 +101,7 @@ pub(crate) fn reject_extra_class_syntax(class: Node) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn single_method(class: Node) -> Result<Node, String> {
+pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
     let body = class.child_by_field_name("body").ok_or_else(|| {
         "expected one public static method, but the class has no body".to_string()
     })?;
@@ -98,9 +111,12 @@ pub(crate) fn single_method(class: Node) -> Result<Node, String> {
         match member.kind() {
             "method_declaration" => methods.push(member),
             other => {
-                return Err(format!(
-                    "unsupported member '{other}' at {}; only one method is supported",
-                    location(member)
+                return Err(Error::unsupported(
+                    member,
+                    format!(
+                        "unsupported member '{other}' at {}; only one method is supported",
+                        location(member)
+                    ),
                 ));
             }
         }
@@ -108,14 +124,11 @@ pub(crate) fn single_method(class: Node) -> Result<Node, String> {
 
     match methods.as_slice() {
         [method] => Ok(*method),
-        _ => Err(format!(
-            "expected exactly one method, found {}",
-            methods.len()
-        )),
+        _ => Err(format!("expected exactly one method, found {}", methods.len()).into()),
     }
 }
 
-pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String> {
+pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, Error> {
     require_public_static(method, source)?;
     reject_method_extras(method)?;
 
@@ -156,7 +169,8 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
             return Err(format!(
                 "method does not return a value on every path at {}",
                 location(body)
-            ));
+            )
+            .into());
         }
         statements
     };
@@ -174,20 +188,23 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
     })
 }
 
-pub(crate) fn method_body(method: Node) -> Result<Node, String> {
+pub(crate) fn method_body(method: Node) -> Result<Node, Error> {
     let body = method
         .child_by_field_name("body")
         .ok_or_else(|| "method must contain a body".to_string())?;
     if body.kind() != "block" && body.kind() != "arrow_expression_clause" {
-        return Err(format!(
-            "unsupported method body '{}' at {}",
-            body.kind(),
-            location(body)
+        return Err(Error::unsupported(
+            body,
+            format!(
+                "unsupported method body '{}' at {}",
+                body.kind(),
+                location(body)
+            ),
         ));
     }
     Ok(body)
 }
-pub(crate) fn require_public_static(method: Node, source: &str) -> Result<(), String> {
+pub(crate) fn require_public_static(method: Node, source: &str) -> Result<(), Error> {
     let mut is_public = false;
     let mut is_static = false;
     for child in significant_children(method) {
@@ -198,9 +215,9 @@ pub(crate) fn require_public_static(method: Node, source: &str) -> Result<(), St
             "public" => is_public = true,
             "static" => is_static = true,
             other => {
-                return Err(format!(
-                    "unsupported modifier '{other}' at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("unsupported modifier '{other}' at {}", location(child)),
                 ));
             }
         }
@@ -208,14 +225,14 @@ pub(crate) fn require_public_static(method: Node, source: &str) -> Result<(), St
     if is_public && is_static {
         Ok(())
     } else {
-        Err(format!(
-            "method must be public and static at {}",
-            location(method)
+        Err(Error::unsupported(
+            method,
+            format!("method must be public and static at {}", location(method)),
         ))
     }
 }
 
-pub(crate) fn reject_method_extras(method: Node) -> Result<(), String> {
+pub(crate) fn reject_method_extras(method: Node) -> Result<(), Error> {
     for child in significant_children(method) {
         match child.kind() {
             "attribute_list"
@@ -227,21 +244,24 @@ pub(crate) fn reject_method_extras(method: Node) -> Result<(), String> {
             | "arrow_expression_clause"
             | "type" => {}
             "type_parameter_list" | "type_parameter_constraints_clause" => {
-                return Err(format!(
-                    "generic methods are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("generic methods are not supported at {}", location(child)),
                 ));
             }
             "explicit_interface_specifier" => {
-                return Err(format!(
-                    "explicit interface methods are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "explicit interface methods are not supported at {}",
+                        location(child)
+                    ),
                 ));
             }
             other => {
-                return Err(format!(
-                    "unsupported method syntax '{other}' at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("unsupported method syntax '{other}' at {}", location(child)),
                 ));
             }
         }
@@ -253,7 +273,7 @@ pub(crate) fn parameters<'src>(
     method: Node,
     source: &'src str,
     scope: &mut Scope<'src>,
-) -> Result<Vec<Parameter>, String> {
+) -> Result<Vec<Parameter>, Error> {
     let list = method
         .child_by_field_name("parameters")
         .ok_or_else(|| "method is missing a parameter list".to_string())?;
@@ -261,10 +281,13 @@ pub(crate) fn parameters<'src>(
     let mut parameters = Vec::new();
     for child in significant_children(list) {
         if child.kind() != "parameter" {
-            return Err(format!(
-                "unsupported parameter syntax '{}' at {}",
-                node_text(child, source).trim(),
-                location(child)
+            return Err(Error::unsupported(
+                child,
+                format!(
+                    "unsupported parameter syntax '{}' at {}",
+                    node_text(child, source).trim(),
+                    location(child)
+                ),
             ));
         }
         parameters.push(parameter(child, source, scope)?);
@@ -276,36 +299,48 @@ pub(crate) fn parameter<'src>(
     node: Node,
     source: &'src str,
     scope: &mut Scope<'src>,
-) -> Result<Parameter, String> {
+) -> Result<Parameter, Error> {
     for child in significant_children(node) {
         match child.kind() {
             "type" | "predefined_type" | "identifier" | "array_type" | "nullable_type"
             | "qualified_name" | "generic_name" | "tuple_type" | "pointer_type"
             | "implicit_type" => {}
             "modifier" => {
-                return Err(format!(
-                    "unsupported parameter modifier '{}' at {}",
-                    node_text(child, source),
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "unsupported parameter modifier '{}' at {}",
+                        node_text(child, source),
+                        location(child)
+                    ),
                 ));
             }
             "attribute_list" => {
-                return Err(format!(
-                    "parameter attributes are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "parameter attributes are not supported at {}",
+                        location(child)
+                    ),
                 ));
             }
             "expression" | "binary_expression" | "literal" | "integer_literal" | "real_literal"
             | "boolean_literal" => {
-                return Err(format!(
-                    "default parameter values are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "default parameter values are not supported at {}",
+                        location(child)
+                    ),
                 ));
             }
             other => {
-                return Err(format!(
-                    "unsupported parameter syntax '{other}' at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!(
+                        "unsupported parameter syntax '{other}' at {}",
+                        location(child)
+                    ),
                 ));
             }
         }
@@ -335,7 +370,7 @@ pub(crate) fn check_expression_body<'src>(
     scope: &Scope<'src>,
     needs_mut: &mut HashSet<String>,
     return_type: PrimitiveType,
-) -> Result<Vec<Statement>, String> {
+) -> Result<Vec<Statement>, Error> {
     let expression = only_significant_child(body)?;
     if return_type == PrimitiveType::Unit {
         return Ok(vec![check_effect(

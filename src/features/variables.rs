@@ -1,3 +1,4 @@
+use crate::Error;
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -19,14 +20,17 @@ pub(crate) fn check_local<'src>(
     scope: &mut Scope<'src>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     reject_local_keywords(node, source)?;
     for child in significant_children(node) {
         if child.kind() == "modifier" {
-            return Err(format!(
-                "unsupported local modifier '{}' at {}",
-                node_text(child, source),
-                location(child)
+            return Err(Error::unsupported(
+                child,
+                format!(
+                    "unsupported local modifier '{}' at {}",
+                    node_text(child, source),
+                    location(child)
+                ),
             ));
         }
     }
@@ -49,7 +53,7 @@ pub(crate) fn check_declaration<'src>(
     scope: &mut Scope<'src>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let type_node = declaration.child_by_field_name("type").ok_or_else(|| {
         format!(
             "local declaration is missing a type at {}",
@@ -62,7 +66,10 @@ pub(crate) fn check_declaration<'src>(
             .find(|n| n.kind() == "class_declaration")
             .and_then(|n| n.child_by_field_name("name"));
         if class.is_some_and(|name| matches!(node_text(name, source), "var" | "@var")) {
-            return Err(format!("unsupported type 'var' at {}", location(type_node)));
+            return Err(Error::unsupported(
+                type_node,
+                format!("unsupported type 'var' at {}", location(type_node)),
+            ));
         }
         None
     } else {
@@ -77,14 +84,16 @@ pub(crate) fn check_declaration<'src>(
         return Err(format!(
             "local declaration is missing a name at {}",
             location(declaration)
-        ));
+        )
+        .into());
     }
 
     if declared.is_none() && declarators.len() != 1 {
         return Err(format!(
             "var requires exactly one declarator at {}",
             location(declaration)
-        ));
+        )
+        .into());
     }
     let mut locals = Vec::with_capacity(declarators.len());
     for declarator in declarators {
@@ -102,17 +111,20 @@ pub(crate) fn check_declarator<'src>(
     declared: Option<PrimitiveType>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Local, String> {
+) -> Result<Local, Error> {
     for child in raw_children(node) {
         match child.kind() {
             "tuple_pattern" => {
-                return Err(format!(
-                    "tuple locals are not supported at {}",
-                    location(child)
+                return Err(Error::unsupported(
+                    child,
+                    format!("tuple locals are not supported at {}", location(child)),
                 ));
             }
             "bracketed_argument_list" => {
-                return Err(format!("arrays are not supported at {}", location(child)));
+                return Err(Error::unsupported(
+                    child,
+                    format!("arrays are not supported at {}", location(child)),
+                ));
             }
             _ => {}
         }
@@ -151,7 +163,7 @@ pub(crate) fn check_declarator<'src>(
     })
 }
 
-pub(crate) fn reject_local_keywords(node: Node, source: &str) -> Result<(), String> {
+pub(crate) fn reject_local_keywords(node: Node, source: &str) -> Result<(), Error> {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
         if child.is_named() || child.is_extra() {
@@ -159,9 +171,12 @@ pub(crate) fn reject_local_keywords(node: Node, source: &str) -> Result<(), Stri
         }
         let text = node_text(child, source);
         if text == "await" || text == "using" {
-            return Err(format!(
-                "unsupported local declaration '{text}' at {}",
-                location(child)
+            return Err(Error::unsupported(
+                child,
+                format!(
+                    "unsupported local declaration '{text}' at {}",
+                    location(child)
+                ),
             ));
         }
     }
@@ -175,7 +190,7 @@ pub(crate) fn check_update<'src>(
     needs_mut: &mut HashSet<String>,
     prefix: bool,
     increment: bool,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let operand = only_significant_child(node)?;
     let (csharp_name, target) = variable_name(operand, source, "increment or decrement")?;
     let binding = scope
@@ -188,10 +203,13 @@ pub(crate) fn check_update<'src>(
             (false, true) => "++",
             (false, false) => "--",
         };
-        return Err(format!(
-            "cannot apply '{token}' to {} at {}",
-            binding.ty.csharp(),
-            location(node)
+        return Err(Error::type_error(
+            node,
+            format!(
+                "cannot apply '{token}' to {} at {}",
+                binding.ty.csharp(),
+                location(node)
+            ),
         ));
     }
     require_assigned(&flow, binding.csharp_name, target)?;
@@ -219,7 +237,7 @@ pub(crate) fn check_assignment<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let operator = node
         .child_by_field_name("operator")
         .ok_or_else(|| format!("assignment is missing an operator at {}", location(node)))?;
@@ -232,9 +250,12 @@ pub(crate) fn check_assignment<'src>(
         "/=" => Some(BinaryOp::Divide),
         "%=" => Some(BinaryOp::Remainder),
         _ => {
-            return Err(format!(
-                "unsupported assignment operator '{token}' at {}",
-                location(operator)
+            return Err(Error::unsupported(
+                operator,
+                format!(
+                    "unsupported assignment operator '{token}' at {}",
+                    location(operator)
+                ),
             ));
         }
     };
@@ -305,7 +326,7 @@ pub(crate) fn variable_name<'tree, 'src>(
     node: Node<'tree>,
     source: &'src str,
     role: &str,
-) -> Result<(&'src str, Node<'tree>), String> {
+) -> Result<(&'src str, Node<'tree>), Error> {
     let mut node = concrete(node);
     while node.kind() == "parenthesized_expression" {
         node = concrete(only_significant_child(node)?);
@@ -323,10 +344,7 @@ pub(crate) fn variable_name<'tree, 'src>(
     ) {
         return Err(unsupported_expression(node.kind(), node));
     }
-    Err(format!(
-        "{role} requires a parameter or local at {}",
-        location(node)
-    ))
+    Err(format!("{role} requires a parameter or local at {}", location(node)).into())
 }
 
 pub(crate) fn write_binding<'src>(
@@ -342,7 +360,7 @@ pub(crate) fn write_binding<'src>(
     flow.assigned.insert(csharp_name);
 }
 
-pub(crate) fn require_assigned(flow: &Flow<'_>, name: &str, node: Node) -> Result<(), String> {
+pub(crate) fn require_assigned(flow: &Flow<'_>, name: &str, node: Node) -> Result<(), Error> {
     if !flow.reachable || flow.assigned.contains(name) {
         return Ok(());
     }
@@ -350,12 +368,14 @@ pub(crate) fn require_assigned(flow: &Flow<'_>, name: &str, node: Node) -> Resul
         Err(format!(
             "local '{name}' is not assigned on every path before it is read at {}",
             location(node)
-        ))
+        )
+        .into())
     } else {
         Err(format!(
             "local '{name}' is read before it is assigned at {}",
             location(node)
-        ))
+        )
+        .into())
     }
 }
 pub(crate) fn emit_let(locals: &[Local], out: &mut String, depth: usize) {

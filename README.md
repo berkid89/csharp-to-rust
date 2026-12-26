@@ -53,6 +53,14 @@ The same program is [`examples/transpile.rs`](examples/transpile.rs):
 cargo run --example transpile
 ```
 
+## Structured diagnostics
+
+Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.
+
+`Error::span()` returns an optional half-open range in the original source. Use `&source[span.start.byte..span.end.byte]` with zero-based UTF-8 byte offsets. Lines and columns start at one. Columns count UTF-8 bytes, so an accented letter like U+00E9 occupies two columns and a tab occupies one. Missing tokens have an empty range at the insertion point.
+
+`Error::message()` and `Display` retain the human-readable diagnostic. The CLI prints it to stderr and exits with status 1 on failure.
+
 ## Using the typed IR API
 
 `analyze_method` type-checks one supported method and returns it as a read-only value. `emit_rust` turns that value into the same Rust source `transpile` would return. Callers can read the method name, both the original C# parameter names and the Rust parameter names, attribute names, the statement tree, the expression tree, and the checked type of each expression.

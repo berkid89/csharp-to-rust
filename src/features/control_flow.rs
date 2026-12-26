@@ -1,3 +1,4 @@
+use crate::Error;
 use std::collections::HashSet;
 
 use tree_sitter::Node;
@@ -17,7 +18,7 @@ pub(crate) fn check_conditional<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let field = |name: &str| {
         node.child_by_field_name(name).ok_or_else(|| {
             format!(
@@ -44,11 +45,14 @@ pub(crate) fn check_conditional<'src>(
         needs_mut,
     )?;
     if yes.expr.ty != no.expr.ty {
-        return Err(format!(
-            "conditional arms must have the same type, got {} and {} at {}",
-            yes.expr.ty.csharp(),
-            no.expr.ty.csharp(),
-            location(node)
+        return Err(Error::type_error(
+            node,
+            format!(
+                "conditional arms must have the same type, got {} and {} at {}",
+                yes.expr.ty.csharp(),
+                no.expr.ty.csharp(),
+                location(node)
+            ),
         ));
     }
     // Rust joins both arms of an if expression before testing its result.
@@ -89,7 +93,7 @@ pub(crate) fn check_if<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let condition = node
         .child_by_field_name("condition")
         .ok_or_else(|| format!("if statement is missing a condition at {}", location(node)))?;
@@ -128,7 +132,7 @@ pub(crate) fn check_for<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let single = |field: &str| {
         let mut cursor = node.walk();
         let mut parts = node
@@ -136,9 +140,9 @@ pub(crate) fn check_for<'src>(
             .filter(|n| n.is_named());
         match (parts.next(), parts.next()) {
             (Some(part), None) => Ok(concrete(part)),
-            _ => Err(format!(
-                "for requires exactly one {field} at {}",
-                location(node)
+            _ => Err(Error::unsupported(
+                node,
+                format!("for requires exactly one {field} at {}", location(node)),
             )),
         }
     };
@@ -148,21 +152,29 @@ pub(crate) fn check_for<'src>(
         update.kind(),
         "assignment_expression" | "prefix_unary_expression" | "postfix_unary_expression"
     ) {
-        return Err(format!("unsupported for update at {}", location(update)));
+        return Err(Error::unsupported(
+            update,
+            format!("unsupported for update at {}", location(update)),
+        ));
     }
 
     scope.in_block(flow, |scope, flow| {
         let mut initializer = match init.kind() {
             "variable_declaration" => check_declaration(init, source, scope, flow, needs_mut)?,
             "assignment_expression" => check_effect(init, source, scope, flow, needs_mut)?,
-            _ => return Err(format!("unsupported for initializer at {}", location(init))),
+            _ => {
+                return Err(Error::unsupported(
+                    init,
+                    format!("unsupported for initializer at {}", location(init)),
+                ));
+            }
         };
         if let Statement::Let(locals) = &initializer
             && (locals.len() != 1 || locals[0].initializer.is_none())
         {
-            return Err(format!(
-                "for requires one initialized local at {}",
-                location(init)
+            return Err(Error::unsupported(
+                init,
+                format!("for requires one initialized local at {}", location(init)),
             ));
         }
         let loop_stmt = check_loop(
@@ -190,7 +202,7 @@ pub(crate) fn check_loop<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let condition = node
         .child_by_field_name("condition")
         .ok_or_else(|| format!("loop is missing its condition at {}", location(node)))?;
@@ -296,13 +308,14 @@ pub(crate) fn check_branch<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let node = concrete(node);
     if node.kind() == "local_declaration_statement" {
         return Err(format!(
             "a branch local declaration requires a block at {}",
             location(node)
-        ));
+        )
+        .into());
     }
     check_statement(node, source, scope, return_type, flow, needs_mut)
 }

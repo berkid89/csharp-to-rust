@@ -1,3 +1,4 @@
+use crate::Error;
 use std::collections::HashSet;
 
 use super::PrimitiveType;
@@ -28,7 +29,7 @@ impl PrimitiveType {
     }
 }
 
-pub(super) fn check(source: &str) -> Result<Method, String> {
+pub(super) fn check(source: &str) -> Result<Method, Error> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
@@ -92,13 +93,14 @@ impl<'src> Scope<'src> {
         ty: PrimitiveType,
         role: &str,
         node: Node,
-    ) -> Result<String, String> {
+    ) -> Result<String, Error> {
         let frame = self.frames.last().expect("scope has a frame");
         if self.lookup(csharp_name).is_some() || frame.nested_declarations.contains(csharp_name) {
             return Err(format!(
                 "name '{csharp_name}' is already declared at {}",
                 location(node)
-            ));
+            )
+            .into());
         }
 
         let base = rust_name(csharp_name, role)?;
@@ -252,7 +254,7 @@ pub(crate) fn check_statements<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Vec<Statement>, String> {
+) -> Result<Vec<Statement>, Error> {
     let mut statements = Vec::new();
     for node in significant_children(block) {
         statements.push(check_statement(
@@ -282,25 +284,28 @@ pub(crate) fn check_statement<'src>(
     return_type: PrimitiveType,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let node = concrete(node);
     match node.kind() {
         "return_statement" => {
             let value = significant_children(node).into_iter().next();
             if return_type == PrimitiveType::Unit {
                 if value.is_some() {
-                    return Err(format!(
-                        "void method cannot return a value at {}",
-                        location(node)
+                    return Err(Error::type_error(
+                        node,
+                        format!("void method cannot return a value at {}", location(node)),
                     ));
                 }
                 flow.reachable = false;
                 return Ok(Statement::ReturnVoid);
             }
             let value = value.ok_or_else(|| {
-                format!(
-                    "return statement must include an expression at {}",
-                    location(node)
+                Error::type_error(
+                    node,
+                    format!(
+                        "return statement must include an expression at {}",
+                        location(node)
+                    ),
                 )
             })?;
             let checked = check_expression(value, source, scope, flow.clone(), needs_mut)?;
@@ -354,7 +359,7 @@ pub(crate) fn check_expression<'src>(
     scope: &Scope<'src>,
     flow: Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Checked<'src>, String> {
+) -> Result<Checked<'src>, Error> {
     let node = concrete(node);
     match node.kind() {
         "identifier" => {
@@ -403,10 +408,8 @@ pub(crate) fn check_expression<'src>(
         "prefix_unary_expression" => check_prefix(node, source, scope, flow, needs_mut),
         "postfix_unary_expression" => check_postfix(node, source, scope, flow, needs_mut),
         "assignment_expression" => check_assignment(node, source, scope, flow, needs_mut),
-        "integer_literal" => {
-            check_integer(node, source, false).map(|expr| Checked::value(expr, flow))
-        }
-        "real_literal" => check_real(node, source).map(|expr| Checked::value(expr, flow)),
+        "integer_literal" => Ok(Checked::value(check_integer(node, source, false)?, flow)),
+        "real_literal" => Ok(Checked::value(check_real(node, source)?, flow)),
         "boolean_literal" => Ok(Checked::value(
             Expr {
                 kind: ExprKind::Bool(node_text(node, source) == "true"),
@@ -424,12 +427,15 @@ pub(crate) fn check_effect<'src>(
     scope: &Scope<'src>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
-) -> Result<Statement, String> {
+) -> Result<Statement, Error> {
     let checked = check_expression(inner, source, scope, flow.clone(), needs_mut)?;
     if !is_side_effect(&checked.expr) {
-        return Err(format!(
-            "only assignment, increment, and decrement can be used as a statement at {}",
-            location(inner)
+        return Err(Error::unsupported(
+            inner,
+            format!(
+                "only assignment, increment, and decrement can be used as a statement at {}",
+                location(inner)
+            ),
         ));
     }
     *flow = checked.after();
@@ -443,25 +449,47 @@ pub(crate) fn unknown_name(name: &str, node: Node) -> String {
     )
 }
 
-fn unsupported_statement(kind: &str, node: Node) -> String {
+fn unsupported_statement(kind: &str, node: Node) -> Error {
     unsupported(kind, node, "statement")
 }
 
-pub(crate) fn unsupported_expression(kind: &str, node: Node) -> String {
+pub(crate) fn unsupported_expression(kind: &str, node: Node) -> Error {
     unsupported(kind, node, "expression")
 }
 
-fn unsupported(kind: &str, node: Node, role: &str) -> String {
-    match crate::features::refusal(kind) {
+fn unsupported(kind: &str, node: Node, role: &str) -> Error {
+    let message = match crate::features::refusal(kind) {
         Some(name) => format!("{name} are not supported at {}", location(node)),
         None => format!("unsupported {role} '{kind}' at {}", location(node)),
-    }
+    };
+    Error::unsupported(node, message)
 }
 
-fn syntax_error(root: Node, source: &str) -> String {
-    let Some(problem) = first_problem(root) else {
+fn syntax_error(root: Node, source: &str) -> Error {
+    let problem = first_problem(root);
+    // A missing internal token may have no visible tree-sitter node.
+    // Keep the legacy message and locate its smallest visible parent.
+    let mut span_node = problem.unwrap_or(root);
+    if problem.is_none() {
+        loop {
+            let mut cursor = span_node.walk();
+            let Some(child) = span_node.children(&mut cursor).find(Node::has_error) else {
+                break;
+            };
+            span_node = child;
+        }
+    }
+    Error::at(
+        span_node,
+        crate::ErrorCategory::Syntax,
+        syntax_message(problem.unwrap_or(root), source),
+    )
+}
+
+fn syntax_message(problem: Node, source: &str) -> String {
+    if !problem.is_error() && !problem.is_missing() {
         return "syntax error in C# source".to_string();
-    };
+    }
     let line = problem.start_position().row + 1;
     let column = problem.start_position().column + 1;
     if problem.is_missing() {
@@ -513,7 +541,7 @@ pub(crate) fn raw_children(node: Node) -> Vec<Node> {
         .collect()
 }
 
-pub(crate) fn only_significant_child(node: Node) -> Result<Node, String> {
+pub(crate) fn only_significant_child(node: Node) -> Result<Node, Error> {
     let children = significant_children(node);
     match children.as_slice() {
         [child] => Ok(*child),
@@ -521,7 +549,8 @@ pub(crate) fn only_significant_child(node: Node) -> Result<Node, String> {
             "expected one expression at {}, found {}",
             location(node),
             children.len()
-        )),
+        )
+        .into()),
     }
 }
 

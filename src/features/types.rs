@@ -1,3 +1,4 @@
+use crate::Error;
 use tree_sitter::Node;
 
 use crate::PrimitiveType;
@@ -20,15 +21,18 @@ pub(crate) fn expect_type(
     actual: PrimitiveType,
     expected: PrimitiveType,
     node: Node,
-) -> Result<(), String> {
+) -> Result<(), Error> {
     if actual == expected {
         Ok(())
     } else {
-        Err(format!(
-            "cannot use {} where {} is required at {}",
-            actual.csharp(),
-            expected.csharp(),
-            location(node)
+        Err(Error::type_error(
+            node,
+            format!(
+                "cannot use {} where {} is required at {}",
+                actual.csharp(),
+                expected.csharp(),
+                location(node)
+            ),
         ))
     }
 }
@@ -38,19 +42,25 @@ fn can_widen(from: PrimitiveType, to: PrimitiveType) -> bool {
     matches!((from, to), (I32, F32 | F64) | (F32, F64))
 }
 
-pub(crate) fn numeric_cast(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, String> {
+pub(crate) fn numeric_cast(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, Error> {
     if !expr.ty.is_numeric() || !target.is_numeric() {
-        return Err(format!(
-            "casts involving bool are not supported at {}",
-            location(node)
+        return Err(Error::type_error(
+            node,
+            format!(
+                "casts involving bool are not supported at {}",
+                location(node)
+            ),
         ));
     }
     if expr.ty != target && !can_widen(expr.ty, target) {
-        return Err(format!(
-            "narrowing cast from {} to {} is not supported at {}",
-            expr.ty.csharp(),
-            target.csharp(),
-            location(node)
+        return Err(Error::type_error(
+            node,
+            format!(
+                "narrowing cast from {} to {} is not supported at {}",
+                expr.ty.csharp(),
+                target.csharp(),
+                location(node)
+            ),
         ));
     }
     Ok(Expr {
@@ -60,7 +70,7 @@ pub(crate) fn numeric_cast(expr: Expr, target: PrimitiveType, node: Node) -> Res
 }
 
 /// Keep widening explicit in the IR so every intermediate rounds at its own type.
-pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, String> {
+pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, Error> {
     if can_widen(expr.ty, target) {
         return Ok(Expr {
             ty: target,
@@ -71,7 +81,7 @@ pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Ex
     Ok(expr)
 }
 
-pub(crate) fn map_type(node: Node, source: &str) -> Result<PrimitiveType, String> {
+pub(crate) fn map_type(node: Node, source: &str) -> Result<PrimitiveType, Error> {
     let node = concrete(node);
     match node.kind() {
         "predefined_type" => match node_text(node, source) {
@@ -79,20 +89,32 @@ pub(crate) fn map_type(node: Node, source: &str) -> Result<PrimitiveType, String
             "float" => Ok(PrimitiveType::F32),
             "double" => Ok(PrimitiveType::F64),
             "bool" => Ok(PrimitiveType::Bool),
-            "void" => Err(format!(
-                "void is only valid as a method return type at {}",
-                location(node)
+            "void" => Err(Error::type_error(
+                node,
+                format!(
+                    "void is only valid as a method return type at {}",
+                    location(node)
+                ),
             )),
-            other => Err(format!(
-                "unsupported type '{other}' at {}; expected int, float, double, or bool",
-                location(node)
+            other => Err(Error::unsupported(
+                node,
+                format!(
+                    "unsupported type '{other}' at {}; expected int, float, double, or bool",
+                    location(node)
+                ),
             )),
         },
-        "array_type" => Err(format!("arrays are not supported at {}", location(node))),
-        _ => Err(format!(
-            "unsupported type '{}' at {}; expected int, float, double, or bool",
-            node_text(node, source).trim(),
-            location(node)
+        "array_type" => Err(Error::unsupported(
+            node,
+            format!("arrays are not supported at {}", location(node)),
+        )),
+        _ => Err(Error::unsupported(
+            node,
+            format!(
+                "unsupported type '{}' at {}; expected int, float, double, or bool",
+                node_text(node, source).trim(),
+                location(node)
+            ),
         )),
     }
 }

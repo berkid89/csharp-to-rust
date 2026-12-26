@@ -49,6 +49,40 @@ mod emit;
 pub mod features;
 pub mod ir;
 
+/// Machine-readable diagnostic category, independent of the display wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorCategory {
+    /// The C# parser found an error or a missing token.
+    Syntax,
+    /// A construct outside the supported subset.
+    Unsupported,
+    /// Incompatible types or an invalid use of a type.
+    Type,
+    /// A diagnostic that has no more specific classification yet.
+    Other,
+}
+
+/// A position in the original UTF-8 source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourcePosition {
+    /// Zero-based absolute byte offset.
+    pub byte: usize,
+    /// One-based line number.
+    pub line: usize,
+    /// One-based UTF-8 byte column, with no tab expansion.
+    pub column: usize,
+}
+
+/// Half-open source range. Missing tokens have identical endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceSpan {
+    /// Inclusive start.
+    pub start: SourcePosition,
+    /// Exclusive end.
+    pub end: SourcePosition,
+}
+
 /// Why transpilation failed.
 ///
 /// Display this value to show the syntax error or unsupported construct.
@@ -56,9 +90,52 @@ pub mod ir;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     message: String,
+    category: ErrorCategory,
+    span: Option<SourceSpan>,
+    feature: Option<&'static str>,
 }
 
 impl Error {
+    /// Classification for programmatic handling.
+    pub fn category(&self) -> ErrorCategory {
+        self.category
+    }
+
+    /// Range in the original input, when available.
+    pub fn span(&self) -> Option<SourceSpan> {
+        self.span
+    }
+
+    /// C# grammar node kind for an unsupported construct, when known.
+    pub fn feature_id(&self) -> Option<&'static str> {
+        self.feature
+    }
+
+    fn at(node: tree_sitter::Node, category: ErrorCategory, message: String) -> Self {
+        let position = |byte, point: tree_sitter::Point| SourcePosition {
+            byte,
+            line: point.row + 1,
+            column: point.column + 1,
+        };
+        Self {
+            message,
+            category,
+            span: Some(SourceSpan {
+                start: position(node.start_byte(), node.start_position()),
+                end: position(node.end_byte(), node.end_position()),
+            }),
+            feature: (category == ErrorCategory::Unsupported).then(|| node.kind()),
+        }
+    }
+
+    fn unsupported(node: tree_sitter::Node, message: String) -> Self {
+        Self::at(node, ErrorCategory::Unsupported, message)
+    }
+
+    fn type_error(node: tree_sitter::Node, message: String) -> Self {
+        Self::at(node, ErrorCategory::Type, message)
+    }
+
     /// The diagnostic text.
     pub fn message(&self) -> &str {
         &self.message
@@ -67,7 +144,12 @@ impl Error {
 
 impl From<String> for Error {
     fn from(message: String) -> Self {
-        Self { message }
+        Self {
+            message,
+            category: ErrorCategory::Other,
+            span: None,
+            feature: None,
+        }
     }
 }
 
@@ -177,7 +259,7 @@ pub fn transpile(source: &str) -> Result<String, Error> {
 /// # Ok::<(), csharp_to_rust::Error>(())
 /// ```
 pub fn analyze_method(source: &str) -> Result<ir::Method, Error> {
-    check::check(source).map_err(Error::from)
+    check::check(source)
 }
 
 /// Generate Rust source from a method returned by [`analyze_method`].
