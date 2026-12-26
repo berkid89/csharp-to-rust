@@ -98,11 +98,15 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "integer literals",
-        "Decimal, hexadecimal, and binary literals, including digit separators and `-2147483648`. Suffixes and values outside `int` are refused.",
+        "Decimal, hexadecimal, and binary literals, including digit separators. Direct negation can spell `int.MinValue` in any of these bases. Suffixes and values outside `int` are refused.",
         &[],
         &[
             accept(
                 "public class Box { public static bool Check(int min, int max) { return 0x2A == 42 && 0b101010 == 42 && -2147483648 == min && 2147483647 == max; } }",
+            ),
+            accept("public class Box { public static int Min() { return -0x80000000; } }"),
+            reject(
+                "public class Box { public static bool Check() { return -(0x80000000) == 1; } }",
             ),
             reject("public class Box { public static bool Check() { return 1U == 1; } }"),
             reject("public class Box { public static bool Check() { return 2147483648 == 1; } }"),

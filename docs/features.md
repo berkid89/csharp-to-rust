@@ -57,7 +57,7 @@ Tracked features: **12 supported**, **4 partial**, **27 unsupported**. These are
 | [lambdas](#feature-lambdas) | Unsupported | A lambda expression is refused. |
 | [LINQ](#feature-linq) | Unsupported | A query expression is refused. |
 | [numeric and bool literals](#feature-numeric-and-bool-literals) | Supported | `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. |
-| [integer literals](#feature-integer-literals) | Partial | Decimal, hexadecimal, and binary literals, including digit separators and `-2147483648`. Suffixes and values outside `int` are refused. |
+| [integer literals](#feature-integer-literals) | Partial | Decimal, hexadecimal, and binary literals, including digit separators. Direct negation can spell `int.MinValue` in any of these bases. Suffixes and values outside `int` are refused. |
 | [enums](#feature-enums) | Unsupported | An enum declaration is refused. |
 
 ## Examples
@@ -779,7 +779,7 @@ pub fn check() -> bool {
 
 ### integer literals
 
-**Status: Partial.** Decimal, hexadecimal, and binary literals, including digit separators and `-2147483648`. Suffixes and values outside `int` are refused.
+**Status: Partial.** Decimal, hexadecimal, and binary literals, including digit separators. Direct negation can spell `int.MinValue` in any of these bases. Suffixes and values outside `int` are refused.
 
 **Example 1: Accepted.**
 
@@ -793,13 +793,31 @@ pub fn check(min: i32, max: i32) -> bool {
 }
 ```
 
-**Example 2: Unsupported (rejected).**
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static int Min() { return -0x80000000; } }
+```
+
+```rust
+pub fn min() -> i32 {
+    -2147483648
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static bool Check() { return -(0x80000000) == 1; } }
+```
+
+**Example 4: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static bool Check() { return 1U == 1; } }
 ```
 
-**Example 3: Unsupported (rejected).**
+**Example 5: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static bool Check() { return 2147483648 == 1; } }
