@@ -1,5 +1,6 @@
 use std::process::Command;
 
+mod arrays;
 mod attributes;
 mod cli;
 mod control_flow;

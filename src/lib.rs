@@ -346,3 +346,22 @@ pub fn emit_program(program: &ir::Program) -> String {
     }
     rust
 }
+
+/// Check a single direct Length return on a non-null, read-only scalar array.
+/// Existing scalar entry points continue to reject arrays.
+///
+/// ```
+/// use csharp_to_rust::{analyze_array_method,emit_array_method};
+/// let method=analyze_array_method("class C { public static int Count(int[] a) => a.Length; }")?;
+/// assert!(emit_array_method(&method).starts_with("pub fn count(a: &[i32]) -> i32"));
+/// # Ok::<(), csharp_to_rust::Error>(())
+/// ```
+pub fn analyze_array_method(source: &str) -> Result<ir::ArrayMethod, Error> {
+    features::arrays::check(source)
+}
+
+/// Emit a Rust function borrowing each array as a slice. The generated function
+/// panics if any slice length exceeds the range of a C# int.
+pub fn emit_array_method(method: &ir::ArrayMethod) -> String {
+    features::arrays::emit(method)
+}

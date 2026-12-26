@@ -599,6 +599,12 @@ class Program {
             writeln!(main, r#"println!("{call} = {{}}", {value});"#).unwrap();
         }
     }
+    let count = super::arrays::COUNT;
+    classes.push_str(count);
+    let array = csharp_to_rust::analyze_array_method(count).unwrap();
+    rust.push_str(&csharp_to_rust::emit_array_method(&array));
+    csharp.push_str("int[] shared = {1,2,3}; Console.WriteLine(Show(Data.Count(shared, shared))); Console.WriteLine(Show(Data.Count(shared, new int[0])));");
+    main.push_str(r#"let shared=[1,2,3]; println!("{}",count(&shared,&shared)); println!("{}",count(&shared,&[]));"#);
     let calls = super::methods::CALLS;
     classes.push_str(calls);
     let program = csharp_to_rust::analyze_program(calls).unwrap();

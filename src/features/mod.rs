@@ -15,6 +15,7 @@
 //! `refusal` supplies the catch-all error phrase for node kinds listed here.
 //! A kind with no row still produces `unsupported statement '{kind}'`.
 
+pub(crate) mod arrays;
 pub(crate) mod attributes;
 pub(crate) mod calls;
 pub(crate) mod control_flow;

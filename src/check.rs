@@ -42,7 +42,7 @@ pub(super) fn check_program(source: &str) -> Result<crate::ir::Program, Error> {
     check_methods(single_class(tree.root_node())?, source)
 }
 
-fn parse(source: &str) -> Result<tree_sitter::Tree, Error> {
+pub(crate) fn parse(source: &str) -> Result<tree_sitter::Tree, Error> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
@@ -128,17 +128,12 @@ impl<'src> Scope<'src> {
         }
 
         let base = rust_name(csharp_name, role)?;
-        let mut rust_name = base.clone();
-        let mut suffix = 2;
-        while self
-            .frames
-            .iter()
-            .flat_map(|frame| &frame.bindings)
-            .any(|binding| binding.rust_name == rust_name)
-        {
-            rust_name = format!("{base}_{suffix}");
-            suffix += 1;
-        }
+        let rust_name = crate::features::names::unique_name(base, |candidate| {
+            self.frames
+                .iter()
+                .flat_map(|f| &f.bindings)
+                .any(|b| b.rust_name == candidate)
+        });
         self.frames
             .last_mut()
             .expect("scope has a frame")

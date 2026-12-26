@@ -31,7 +31,7 @@ Tracked features: **16 supported**, **11 partial**, **21 unsupported**. These ar
 | [primitive types](#feature-primitive-types) | Supported | `int`, `float`, `double`, and `bool`. |
 | [void methods](#feature-void-methods) | Supported | Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment, decrement or program call. Void parameters, locals and value returns are invalid. |
 | [implicit numeric conversions](#feature-implicit-numeric-conversions) | Partial | `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported. |
-| [arrays](#feature-arrays) | Unsupported | An array type such as `int[]` is refused. |
+| [arrays](#feature-arrays) | Unsupported | Program and scalar APIs refuse arrays. See the separate opt-in array length example below. |
 | [interfaces](#feature-interfaces) | Unsupported | An interface declaration is refused. |
 | [generics](#feature-generics) | Unsupported | A generic class is refused. |
 | [strings](#feature-strings) | Unsupported | The `string` type is refused. |
@@ -475,7 +475,7 @@ public class Box { public static float Narrow(double x) { return x; } }
 
 ### arrays
 
-**Status: Unsupported.** An array type such as `int[]` is refused.
+**Status: Unsupported.** Program and scalar APIs refuse arrays. See the separate opt-in array length example below.
 
 **Example 1: Unsupported (rejected).**
 
@@ -1497,3 +1497,17 @@ public class Box { public static bool Check() { return 2147483648 == 1; } }
 public enum Color { Red }
 ```
 
+## Opt-in array length
+
+Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning exactly `int` from a bare array parameter's `.Length`. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. Indexing, allocation, writes and calls are unsupported.
+
+```csharp
+public class Data { public static int Count(int[] values) => values.Length; }
+```
+
+```rust
+pub fn count(values: &[i32]) -> i32 {
+    let values = i32::try_from(values.len()).expect("array length exceeds Int32");
+    values
+}
+```

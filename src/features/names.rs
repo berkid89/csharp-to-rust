@@ -6,6 +6,16 @@ const RUST_KEYWORDS: &[&str] = &[
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
+pub(crate) fn unique_name(base: String, used: impl Fn(&str) -> bool) -> String {
+    let mut name = base.clone();
+    let mut suffix = 2;
+    while used(&name) {
+        name = format!("{base}_{suffix}");
+        suffix += 1;
+    }
+    name
+}
+
 pub(crate) fn rust_name(name: &str, role: &str) -> Result<String, String> {
     if name.starts_with('@') || !is_plain_identifier(name) {
         return Err(format!("unsupported {role} name '{name}'"));

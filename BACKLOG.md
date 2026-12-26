@@ -112,12 +112,13 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Acceptance: calls before/after declaration, name collision handling, nested calls and wrong signatures compile/run or reject correctly. Defer `System.Math` mapping to follow-on issue.
 - [x] **CS2RS-020 | P2 | Design complete - Arrays, indexing and `.Length`**
   - [Design for review](docs/array-design.md) on `codex/cs2rs-001` against `865bd11`. Reviewed public IR and metadata contracts, checked parameter handling and current array refusals. Documentation only. No syntax enabled.
-  - **Review gate:** The proposed slices below remain blocked until review of the opt-in API, single-return grammar and non-null borrowed input contract. Completing this design does not authorize implementation.
+  - **Review outcome:** Approved the opt-in API, single-return grammar and non-null borrowed input contract for 020A only. Later slices await separate authorization.
 
-### Proposed array slices (blocked pending review)
+### Array slices
 
-- [ ] **CS2RS-020A | P2 | M | Depends on 020 review - Checked parameters and Length**
+- [x] **CS2RS-020A | P2 | M | Done after 020 review - Checked parameters and Length**
   - Add the opt-in checked method API, scalar and read-only vector parameter metadata, shared name resolution and direct `a.Length` returns. Validate every slice length using checked conversion. Test all four element types, empty inputs, synthetic overflow, unsupported signatures, read-only IR and unchanged scalar callers. Update feature examples using the opt-in API.
+  - Verified on `codex/cs2rs-001` after `7eddfc6`. All 87 standard tests, 9 doctests, offline Roslyn comparison, lint, formatting and generated docs passed. Generated Rust ran with warnings denied. Oversized lengths used synthetic inputs. The scalar CLI rejected an array signature with exit 1. No indexing or writes.
 - [ ] **CS2RS-020B | P2 | M | Depends on 020A - Signed element reads**
   - Add direct `a[i]` returns with exact element result, checked scalar int index, single evaluation and safe bounds checks. Compile/run both overflow modes. Verify updates, alias-safe reads, invalid conversions, negative and upper bounds, rejected writes and calls. Include focused Roslyn comparisons.
 - [ ] **CS2RS-020C | P2 | S | Depends on 020B - Differential boundary matrix**

@@ -78,6 +78,14 @@ The program checker rejects recursion (including cycles), overloads, named or by
 
 The single-method APIs have no call resolution. The CLI, `analyze_method`, `transpile` and `transpile_method` still require exactly one method.
 
+## Read an array length
+
+Use `analyze_array_method` and `emit_array_method` for a single public static method such as `public static int Count(double[] a) => a.Length;`. A block containing only `return a.Length;` works too. The receiver must be a bare parameter and the return type must be exactly `int`. See the [generated example](docs/features.md#opt-in-array-length).
+
+Pass non-null, stable, zero-based vectors of `int`, `float`, `double` or `bool` as shared Rust slices. Empty and aliased slices are allowed. Each length is checked in parameter order, even for unused inputs. A length above `i32::MAX` causes a Rust panic. The typed method exposes ordered `ParameterKind::Scalar` and `ParameterKind::ReadOnlyArray` inputs. `ArrayBody::Length` identifies the parameter by zero-based position.
+
+The CLI and scalar and program APIs still reject arrays. Indexing, nullable or default inputs, writes, allocation, forwarding and array results remain outside this API.
+
 ## Structured diagnostics
 
 Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.

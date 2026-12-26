@@ -1,6 +1,6 @@
 # CS2RS-020 | Read-only array parameters
 
-Design for review against `865bd11`. No array support ships with this document.
+Reviewed against `865bd11`. CS2RS-020A implements only checked parameters and direct `.Length` returns through the opt-in API. Indexing and later proposals below remain unimplemented.
 
 ## First useful boundary
 

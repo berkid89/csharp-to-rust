@@ -155,6 +155,22 @@ fn render() -> Result<String, Box<dyn Error>> {
             }
         }
     }
+    let source = "public class Data { public static int Count(int[] values) => values.Length; }";
+    let method = csharp_to_rust::analyze_array_method(source)?;
+    let rust = csharp_to_rust::emit_array_method(&method);
+    writeln!(
+        out,
+        r#"## Opt-in array length
+
+Separate from the program inventory, `analyze_array_method` and `emit_array_method` support one public static method returning exactly `int` from a bare array parameter's `.Length`. Use an expression body or a single return. Non-null, read-only vectors of `int`, `float`, `double` and `bool` become shared slices. Scalar parameters may appear alongside them. Every slice length must fit in `i32` or the generated function panics. Indexing, allocation, writes and calls are unsupported.
+
+```csharp
+{source}
+```
+
+```rust
+{rust}```"#
+    )?;
     Ok(out)
 }
 

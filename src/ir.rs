@@ -461,3 +461,92 @@ pub enum BinaryOp {
     /// `||`.
     Or,
 }
+
+/// A checked parameter type for the opt-in array API. Unit is excluded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParameterKind {
+    /// An ordinary scalar value.
+    Scalar(PrimitiveType),
+    /// A shared slice of scalar elements.
+    ReadOnlyArray(PrimitiveType),
+}
+
+/// A parameter in an array method signature.
+#[derive(Debug)]
+pub struct ArrayParameter {
+    pub(crate) csharp_name: String,
+    pub(crate) rust_name: String,
+    pub(crate) kind: ParameterKind,
+}
+impl ArrayParameter {
+    /// Original parameter spelling.
+    pub fn csharp_name(&self) -> &str {
+        &self.csharp_name
+    }
+    /// Unique emitted binding.
+    pub fn rust_name(&self) -> &str {
+        &self.rust_name
+    }
+    /// Checked scalar or slice type.
+    pub fn kind(&self) -> ParameterKind {
+        self.kind
+    }
+    /// Direct length returns never modify a parameter.
+    pub fn is_mutable(&self) -> bool {
+        false
+    }
+}
+
+/// The checked operation returned by an array method.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ArrayBody {
+    /// Read the length as an int.
+    Length {
+        /// Zero-based ordinal in the original parameter list.
+        parameter: usize,
+    },
+}
+
+/// A checked method accepting non-null, read-only array inputs.
+///
+/// ```compile_fail
+/// use csharp_to_rust::ir::{ArrayBody, ArrayMethod};
+/// let invalid = ArrayMethod { csharp_name:String::new(), rust_name:String::new(),
+///     parameters:vec![], attributes:vec![], body:ArrayBody::Length{parameter:9} };
+/// ```
+#[derive(Debug)]
+pub struct ArrayMethod {
+    pub(crate) csharp_name: String,
+    pub(crate) rust_name: String,
+    pub(crate) attributes: Vec<String>,
+    pub(crate) parameters: Vec<ArrayParameter>,
+    pub(crate) body: ArrayBody,
+}
+impl ArrayMethod {
+    /// Original method name.
+    pub fn csharp_name(&self) -> &str {
+        &self.csharp_name
+    }
+    /// Emitted function name.
+    pub fn rust_name(&self) -> &str {
+        &self.rust_name
+    }
+    /// Simple attribute names in source order.
+    pub fn attributes(&self) -> &[String] {
+        &self.attributes
+    }
+    /// Parameters in source order.
+    pub fn parameters(&self) -> &[ArrayParameter] {
+        &self.parameters
+    }
+    /// Length always returns a signed 32-bit integer.
+    pub fn return_type(&self) -> PrimitiveType {
+        PrimitiveType::I32
+    }
+    /// Checked direct return.
+    pub fn body(&self) -> &ArrayBody {
+        &self.body
+    }
+}

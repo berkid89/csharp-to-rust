@@ -160,18 +160,7 @@ pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error>
     let mut used = HashSet::new();
     let mut signatures = Vec::new();
     for node in nodes {
-        let mut modifiers = HashSet::new();
-        for modifier in significant_children(node)
-            .into_iter()
-            .filter(|n| n.kind() == "modifier")
-        {
-            if !modifiers.insert(node_text(modifier, source)) {
-                return Err(Error::unsupported(
-                    modifier,
-                    format!("duplicate modifier at {}", location(modifier)),
-                ));
-            }
-        }
+        reject_duplicate_modifiers(node, source)?;
         let mut sig = signature(node, source)?;
         if sig.csharp_name == class_name.trim_start_matches('@') {
             return Err(Error::unsupported(
@@ -419,32 +408,44 @@ pub(crate) fn parameters<'src>(
     source: &'src str,
     scope: &mut Scope<'src>,
 ) -> Result<Vec<Parameter>, Error> {
-    let list = method
-        .child_by_field_name("parameters")
-        .ok_or_else(|| "method is missing a parameter list".to_string())?;
-
     let mut parameters = Vec::new();
-    for child in significant_children(list) {
-        if child.kind() != "parameter" {
-            return Err(Error::unsupported(
-                child,
-                format!(
-                    "unsupported parameter syntax '{}' at {}",
-                    node_text(child, source).trim(),
-                    location(child)
-                ),
-            ));
-        }
-        parameters.push(parameter(child, source, scope)?);
+    for node in parameter_nodes(method)? {
+        let (name_node, ty) = parameter_parts(node, source)?;
+        let primitive_type = map_type(ty, source)?;
+        let csharp_name = node_text(name_node, source);
+        let rust_name = scope.declare(csharp_name, primitive_type, "parameter", name_node)?;
+        parameters.push(Parameter {
+            csharp_name: csharp_name.to_string(),
+            rust_name,
+            primitive_type,
+            mutable: false,
+        });
     }
     Ok(parameters)
 }
 
-pub(crate) fn parameter<'src>(
-    node: Node,
-    source: &'src str,
-    scope: &mut Scope<'src>,
-) -> Result<Parameter, Error> {
+pub(crate) fn parameter_nodes(method: Node) -> Result<Vec<Node>, Error> {
+    let list = method
+        .child_by_field_name("parameters")
+        .ok_or_else(|| "method is missing a parameter list".to_string())?;
+
+    Ok(significant_children(list))
+}
+
+pub(crate) fn parameter_parts<'tree>(
+    node: Node<'tree>,
+    source: &str,
+) -> Result<(Node<'tree>, Node<'tree>), Error> {
+    if node.kind() != "parameter" {
+        return Err(Error::unsupported(
+            node,
+            format!(
+                "unsupported parameter syntax '{}' at {}",
+                node_text(node, source).trim(),
+                location(node)
+            ),
+        ));
+    }
     for child in significant_children(node) {
         match child.kind() {
             "type" | "predefined_type" | "identifier" | "array_type" | "nullable_type"
@@ -494,19 +495,26 @@ pub(crate) fn parameter<'src>(
     let name_node = node
         .child_by_field_name("name")
         .ok_or_else(|| format!("parameter is missing a name at {}", location(node)))?;
-    let primitive_type = map_type(
-        node.child_by_field_name("type")
-            .ok_or_else(|| format!("parameter is missing a type at {}", location(node)))?,
-        source,
-    )?;
-    let csharp_name = node_text(name_node, source);
-    let rust_name = scope.declare(csharp_name, primitive_type, "parameter", name_node)?;
-    Ok(Parameter {
-        csharp_name: csharp_name.to_string(),
-        rust_name,
-        primitive_type,
-        mutable: false,
-    })
+    let ty = node
+        .child_by_field_name("type")
+        .ok_or_else(|| format!("parameter is missing a type at {}", location(node)))?;
+    Ok((name_node, ty))
+}
+
+pub(crate) fn reject_duplicate_modifiers(node: Node, source: &str) -> Result<(), Error> {
+    let mut modifiers = HashSet::new();
+    for modifier in significant_children(node)
+        .into_iter()
+        .filter(|n| n.kind() == "modifier")
+    {
+        if !modifiers.insert(node_text(modifier, source)) {
+            return Err(Error::unsupported(
+                modifier,
+                format!("duplicate modifier at {}", location(modifier)),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn check_expression_body<'src>(

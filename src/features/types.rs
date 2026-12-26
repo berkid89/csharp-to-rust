@@ -175,7 +175,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "arrays",
-        "An array type such as `int[]` is refused.",
+        "Program and scalar APIs refuse arrays. See the separate opt-in array length example below.",
         &[],
         &[reject(
             "public class Box { public static int First(int[] value) { return 1; } }",
