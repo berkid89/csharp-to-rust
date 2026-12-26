@@ -8,7 +8,7 @@
 
 - One class containing one public static method; scalar `int`, `float`, `double`, `bool`; expression-bodied and block-bodied methods; locals, plain assignments, updates, branches, arithmetic/comparisons and short-circuit boolean operators.
 - Library and CLI already exist, plus a public read-only typed IR (`analyze_method`, `emit_rust`) and generated feature inventory (12 supported, 4 partial, 27 unsupported rows). These counts are not language coverage.
-- Existing tests compile/run selected emitted Rust via `rustc`; feature inventory checks accepted/rejected examples. CI runs formatting, lint, tests, documentation and packaging on Linux pushes to main.
+- Existing tests compile/run selected emitted Rust via `rustc`; feature inventory checks accepted/rejected examples. CI targets Linux and Windows on pushes and pull requests to main. Packaging and the Rust 1.88.0 minimum check run on Linux.
 - Repository has no visible open issues or PRs at review time. The review was against public `main`, not unsaved local changes. Rust was not installed on the review computer, so suspected bugs below need reproduction before implementation; no tests were run for this planning pass.
 
 ## How to use this backlog with Codex
@@ -49,8 +49,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-004 · P0 · M · Done — Add .NET/Rust differential conformance tests**
   - Extend, don't replace, the existing Rust compile/run helpers in `tests/transpile/main.rs`. Add a small opt-in test suite or script using a local .NET SDK and `rustc`, with deterministic fixture methods and no network at runtime.
   - Acceptance: compare results for integer wrap boundaries, safe integer division, bool short-circuit side effects, prefix/postfix order, float/f64 values (explicit NaN/Inf/signed-zero policy) and if/local behavior. Compare invalid examples against C# compilation when applicable. Return meaningful failures; document invocation and tool requirements. Default Rust-only tests must still work without .NET. Do not equate Rust panics with full catchable C# exception semantics.
-- [ ] **CS2RS-005 · P0 · S · Ready — Run CI before merge and on Windows**
-  - `.github/workflows/ci.yml` currently runs on main pushes only. Add `pull_request` for main and a Windows smoke/test job alongside Linux; keep artifact names unique and publish workflow independent. Validate the documented Rust 1.88 minimum (separate job or documented check) without updating dependencies unnecessarily.
+- [x] **CS2RS-005 · P0 · S · Done — Run CI before merge and on Windows**
+  - Added read-only push and PR checks for main, separate Linux and Windows CLI artifacts, and a locked Rust 1.88.0 library and CLI check. Publishing remains independent.
+  - Verified locally on Windows MSVC with stable Rust 1.99.1 and the minimum check on 1.88.0. YAML and matrix settings were checked locally. Hosted Linux and Windows runs, PR event handling and artifact uploads remain unverified because this branch has not been pushed.
   - Acceptance: CI YAML and commands validate; Rust tests and CLI smoke pass on both hosts, feature-doc check runs, and no PR workflow can publish or request release credentials. Document any OS/toolchain limits.
 
 ## Milestone B — practical scalar methods (next release candidate)

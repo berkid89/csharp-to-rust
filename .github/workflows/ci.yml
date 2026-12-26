@@ -5,13 +5,32 @@ on:
     branches:
       - main
 
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build, test, and upload cs2rs
-    runs-on: ubuntu-latest
+    name: Build and test (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            binary: cs2rs
+          - platform: windows
+            os: windows-latest
+            binary: cs2rs.exe
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -37,14 +56,30 @@ jobs:
         run: cargo doc --locked --no-deps
 
       - name: Package
+        if: matrix.platform == 'linux'
         run: cargo package --locked
 
       - name: Build release
         run: cargo build --release --locked
 
+      - name: CLI smoke test
+        run: cargo run --locked --release --bin cs2rs -- examples/add.cs
+
       - name: Upload cs2rs
         uses: actions/upload-artifact@v7
         with:
-          name: cs2rs-linux
-          path: target/release/cs2rs
+          name: cs2rs-${{ matrix.platform }}
+          path: target/release/${{ matrix.binary }}
           if-no-files-found: error
+
+  msrv:
+    name: Check Rust 1.88.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install minimum supported Rust
+        run: rustup toolchain install 1.88.0 --profile minimal --no-self-update
+      - name: Check library and CLI
+        run: cargo +1.88.0 check --locked --lib --bins
