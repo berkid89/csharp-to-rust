@@ -110,9 +110,24 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-019 · P2 · M · Depends: 018, 011 — Support same-class static method calls**
   - Resolve calls from the signature table, check arity and argument types; preserve evaluation order, permit only explicitly supported calls. Reject overloads, external calls, instance calls, and recursion unless intentionally designed and tested.
   - Acceptance: calls before/after declaration, name collision handling, nested calls and wrong signatures compile/run or reject correctly. Defer `System.Math` mapping to follow-on issue.
-- [ ] **CS2RS-020 · P2 · L · Design first — Arrays, indexing and `.Length`**
-  - Design checked array type and ownership/aliasing strategy; C# arrays are mutable references with observable aliasing and bounds exceptions, not automatically interchangeable with Rust `Vec`/slices. Split initial limited read-only parameter/index/length support from allocation, writes, mutation/aliasing and multidimensional arrays. Do not change GPUSharp ABI here.
-  - Acceptance for design: documented supported subset, rejected cases and type/API/ownership plan with examples and test strategy. Only queue implementation slices after review of those decisions.
+- [x] **CS2RS-020 | P2 | Design complete - Arrays, indexing and `.Length`**
+  - [Design for review](docs/array-design.md) on `codex/cs2rs-001` against `865bd11`. Reviewed public IR and metadata contracts, checked parameter handling and current array refusals. Documentation only. No syntax enabled.
+  - **Review gate:** The proposed slices below remain blocked until review of the opt-in API, single-return grammar and non-null borrowed input contract. Completing this design does not authorize implementation.
+
+### Proposed array slices (blocked pending review)
+
+- [ ] **CS2RS-020A | P2 | M | Depends on 020 review - Checked parameters and Length**
+  - Add the opt-in checked method API, scalar and read-only vector parameter metadata, shared name resolution and direct `a.Length` returns. Validate every slice length using checked conversion. Test all four element types, empty inputs, synthetic overflow, unsupported signatures, read-only IR and unchanged scalar callers. Update feature examples using the opt-in API.
+- [ ] **CS2RS-020B | P2 | M | Depends on 020A - Signed element reads**
+  - Add direct `a[i]` returns with exact element result, checked scalar int index, single evaluation and safe bounds checks. Compile/run both overflow modes. Verify updates, alias-safe reads, invalid conversions, negative and upper bounds, rejected writes and calls. Include focused Roslyn comparisons.
+- [ ] **CS2RS-020C | P2 | S | Depends on 020B - Differential boundary matrix**
+  - Expand the offline oracle to the full element, signed-zero, alias and failure matrix in the design. Separate exception and panic probes. Confirm default tests run without .NET.
+- [ ] **CS2RS-020D | P3 | Design first | Depends on 020C - Composition and forwarding**
+  - Review a wider checked IR for scalar expressions, loops and lazy evaluation. Specify same-class array argument contracts separately before enabling forwarding.
+- [ ] **CS2RS-020E | P3 | Design first | Depends on 020 review - Mutation and reference semantics**
+  - Specify identity, nullability, alias-observable writes and rebinding using same-array counterexamples. No automatic exclusive borrows.
+- [ ] **CS2RS-020F | P3 | Design first | Depends on 020E - Allocation and escaping arrays**
+  - Decide ownership, zero initialization, failure and return lifetimes. Leave jagged and multidimensional shapes for separate proposals.
 
 ## Later / not ready for autonomous implementation
 
