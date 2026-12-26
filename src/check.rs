@@ -4,7 +4,7 @@ use super::PrimitiveType;
 use super::ir::{Expr, ExprKind, Method, Statement};
 use tree_sitter::{Node, Parser};
 
-use crate::features::control_flow::{check_conditional, check_if, check_while};
+use crate::features::control_flow::{check_conditional, check_for, check_if, check_loop};
 use crate::features::literals::{check_integer, check_real};
 use crate::features::method::{check_method, return_value, single_class, single_method};
 use crate::features::names::rust_name;
@@ -277,7 +277,8 @@ pub(crate) fn check_statement<'src>(
             Ok(Statement::Return(coerce(checked.expr, return_type, value)?))
         }
         "local_declaration_statement" => check_local(node, source, scope, flow, needs_mut),
-        "while_statement" => check_while(node, source, scope, return_type, flow, needs_mut),
+        "while_statement" => check_loop(node, None, source, scope, return_type, flow, needs_mut),
+        "for_statement" => check_for(node, source, scope, return_type, flow, needs_mut),
         "if_statement" => check_if(node, source, scope, return_type, flow, needs_mut),
         "block" => {
             let statements = scope.in_block(flow, |scope, flow| {
@@ -285,7 +286,13 @@ pub(crate) fn check_statement<'src>(
             })?;
             Ok(Statement::Block(statements))
         }
-        "expression_statement" => check_expression_statement(node, source, scope, flow, needs_mut),
+        "expression_statement" => check_effect(
+            only_significant_child(node)?,
+            source,
+            scope,
+            flow,
+            needs_mut,
+        ),
         other => Err(unsupported_statement(other, node)),
     }
 }
@@ -360,14 +367,13 @@ pub(crate) fn check_expression<'src>(
     }
 }
 
-fn check_expression_statement<'src>(
-    node: Node,
+pub(crate) fn check_effect<'src>(
+    inner: Node,
     source: &'src str,
     scope: &Scope<'src>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, String> {
-    let inner = only_significant_child(node)?;
     let checked = check_expression(inner, source, scope, flow.clone(), needs_mut)?;
     if !is_side_effect(&checked.expr) {
         return Err(format!(

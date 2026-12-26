@@ -4,10 +4,11 @@ use tree_sitter::Node;
 
 use crate::PrimitiveType;
 use crate::check::{
-    Checked, Flow, Scope, check_expression, check_statement, concrete, join, location,
+    Checked, Flow, Scope, check_effect, check_expression, check_statement, concrete, join, location,
 };
 use crate::emit::{emit_expr, emit_statement, emit_statements, indent};
 use crate::features::types::expect_type;
+use crate::features::variables::check_declaration;
 use crate::ir::{Expr, ExprKind, Statement};
 
 pub(crate) fn check_conditional<'src>(
@@ -120,8 +121,70 @@ pub(crate) fn check_if<'src>(
     })
 }
 
-pub(crate) fn check_while<'src>(
+pub(crate) fn check_for<'src>(
     node: Node,
+    source: &'src str,
+    scope: &mut Scope<'src>,
+    return_type: PrimitiveType,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Statement, String> {
+    let single = |field: &str| {
+        let mut cursor = node.walk();
+        let mut parts = node
+            .children_by_field_name(field, &mut cursor)
+            .filter(|n| n.is_named());
+        match (parts.next(), parts.next()) {
+            (Some(part), None) => Ok(concrete(part)),
+            _ => Err(format!(
+                "for requires exactly one {field} at {}",
+                location(node)
+            )),
+        }
+    };
+    let init = single("initializer")?;
+    let update = single("update")?;
+    if !matches!(
+        update.kind(),
+        "assignment_expression" | "prefix_unary_expression" | "postfix_unary_expression"
+    ) {
+        return Err(format!("unsupported for update at {}", location(update)));
+    }
+
+    scope.in_block(flow, |scope, flow| {
+        let mut initializer = match init.kind() {
+            "variable_declaration" => check_declaration(init, source, scope, flow, needs_mut)?,
+            "assignment_expression" => check_effect(init, source, scope, flow, needs_mut)?,
+            _ => return Err(format!("unsupported for initializer at {}", location(init))),
+        };
+        if let Statement::Let(locals) = &initializer
+            && (locals.len() != 1 || locals[0].initializer.is_none())
+        {
+            return Err(format!(
+                "for requires one initialized local at {}",
+                location(init)
+            ));
+        }
+        let loop_stmt = check_loop(
+            node,
+            Some(update),
+            source,
+            scope,
+            return_type,
+            flow,
+            needs_mut,
+        )?;
+        if let Statement::Let(locals) = &mut initializer {
+            let local = &mut locals[0];
+            local.mutable = needs_mut.remove(&local.name);
+        }
+        Ok(Statement::Block(vec![initializer, loop_stmt]))
+    })
+}
+
+pub(crate) fn check_loop<'src>(
+    node: Node,
+    update: Option<Node>,
     source: &'src str,
     scope: &mut Scope<'src>,
     return_type: PrimitiveType,
@@ -130,10 +193,10 @@ pub(crate) fn check_while<'src>(
 ) -> Result<Statement, String> {
     let condition = node
         .child_by_field_name("condition")
-        .ok_or_else(|| format!("while is missing its condition at {}", location(node)))?;
+        .ok_or_else(|| format!("loop is missing its condition at {}", location(node)))?;
     let body = node
         .child_by_field_name("body")
-        .ok_or_else(|| format!("while is missing its body at {}", location(node)))?;
+        .ok_or_else(|| format!("loop is missing its body at {}", location(node)))?;
     let checked = check_expression(condition, source, scope, flow.clone(), needs_mut)?;
     expect_type(checked.expr.ty, PrimitiveType::Bool, condition)?;
 
@@ -143,6 +206,17 @@ pub(crate) fn check_while<'src>(
         Statement::Block(Vec::new())
     } else {
         check_branch(body, source, scope, return_type, &mut repeat, needs_mut)?
+    };
+    // The body scope ends before the update. A return bypasses it entirely.
+    let body = if let Some(update) = update {
+        let step = check_effect(update, source, scope, &mut repeat, needs_mut)?;
+        if repeat.reachable {
+            Statement::Block(vec![body, step])
+        } else {
+            body
+        }
+    } else {
+        body
     };
     // Without break, normal exit always passes through the false condition.
     // A write reaching the next test may repeat, but never proves initialization
@@ -257,13 +331,32 @@ pub(crate) const ROWS: &[Feature] = &[
         ],
     ),
     row(
-        "other loops",
-        "`for`, `foreach`, and `do` are refused.",
-        &["for_statement", "foreach_statement", "do_statement"],
+        "classic for loops",
+        "Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused.",
+        &[],
         &[
-            reject(
-                "public class Box { public static int Sum(int value) { for (int i = 0; i < value; i++) { return i; } return 0; } }",
+            accept(
+                "public class Box { public static int Sum(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; } }",
             ),
+            accept(
+                "public class Box { public static int Count(int n) { int i; for (i = 0; i < n; i += 2) { n--; } return i; } }",
+            ),
+            reject(
+                "public class Box { public static int Skip(int n) { for (; n > 0; n--) { } return n; } }",
+            ),
+            reject(
+                "public class Box { public static int Many(int n) { for (int i=0; i<n; i++, n--) { } return n; } }",
+            ),
+            invalid(
+                "public class Box { public static int Leak(int n) { for (int i=0; i<n; i++) { } return i; } }",
+            ),
+        ],
+    ),
+    row(
+        "other loops",
+        "`foreach` and `do` are refused.",
+        &["foreach_statement", "do_statement"],
+        &[
             reject(
                 "public class Box { public static int Sum(int value) { foreach (int i in new int[] { value }) { return i; } return 0; } }",
             ),

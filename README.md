@@ -69,6 +69,8 @@ Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric iden
 
 Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Loop transfers such as `break` and `continue` remain unsupported.
 
+Classic `for` loops lower to a scoped `Statement::Block` containing the initializer and a `Statement::While`. Each iteration executes the original body in its own scope before the update. The condition is reevaluated even when the body changes its bound.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

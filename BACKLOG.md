@@ -88,7 +88,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with 68 standard tests, 5 doctests, Roslyn comparisons, CLI output execution, formatting, lint and generated docs. Exhaustive statement matches need `Statement::While`. Body-only writes and returns cannot prove initialization or return after the loop. Other loop forms, `break` and `continue` remain unsupported.
   - Implement typed IR and emission for precondition loop with conservative flow. Validate condition type, zero iterations, assignments through loop body and repeated mutability. Reject non-provable initialization/return paths and unsupported control transfers.
   - Acceptance: counter/sum loops and condition side effects run; reading a local only assigned in the loop remains rejected unless safe; invalid condition/loop forms rejected. Do not mark all loop forms supported.
-- [ ] **CS2RS-014 · P1 · M · Depends: 013, 008 — Add classic `for` loops**
+- [x] **CS2RS-014 · P1 · M · Done (dependencies: 013, 008) — Add classic `for` loops**
+  - Verified on `codex/cs2rs-001` with 71 standard tests, 5 doctests, Roslyn comparisons, CLI output compiled with warnings denied, formatting, lint and generated docs. Requires one initialized scalar local or assignment, a boolean condition and one assignment or increment/decrement update. Lowered to scoped block and while IR. No omitted clauses, comma lists, loop transfers, `foreach` or `do`.
   - Scope initializer correctly, lower to a loop preserving initializer, condition, body, increment order. Support a narrow documented `for` shape first; no `foreach`, `do`, `break` or `continue` in this ticket.
   - Acceptance: zero/many iterations, scope leakage, counter updates, nested loops and unsupported forms tested. Do not rely on Rust ranges where C# bounds can change during execution.
 - [ ] **CS2RS-015 · P1 · M · Depends: 013, 014 — Add `break` and `continue`**

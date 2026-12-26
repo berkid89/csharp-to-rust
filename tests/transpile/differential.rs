@@ -395,6 +395,34 @@ class Program {
             "int s = 0; while (n > 0) { var k = n--; while (k > 0) { k--; s++; } } return s;",
             &["0", "4"],
         ),
+        (
+            "forsum",
+            "int",
+            "int n",
+            "int s=0; for (int i=0; i<n; i++) s+=i; return s;",
+            &["0", "-1", "5"],
+        ),
+        (
+            "fordynamic",
+            "int",
+            "int n",
+            "int s=0; for (var i=0; i<n; ++i) { s+=i; n--; } return s;",
+            &["0", "5"],
+        ),
+        (
+            "fornested",
+            "int",
+            "int n",
+            "int s=0; for (int i=0; i<n; i++) for (int j=0; j<i; j++) s++; return s;",
+            &["0", "5"],
+        ),
+        (
+            "fororder",
+            "int",
+            "int n",
+            "int i; int s=0; for (i=n++; i < n++ + 2; i+=2) { s=s*10+i; } return s*100+i*10+n;",
+            &["1", "2"],
+        ),
         ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
         (
             "mul",
@@ -557,6 +585,7 @@ class Program {
 
     let mut invalid = String::from("class Program { static void Main() {} }\n");
     let examples = [
+        ("CS0103", "for (int i=0; i<1; i++) { } return i;"),
         ("CS0029", "while (1) { return 1; } return 0;"),
         ("CS0221", "return (int)2147483648.0;"),
         ("CS0030", "return (int)true;"),

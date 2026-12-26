@@ -1,10 +1,10 @@
 #[test]
-fn rejects_loops() {
+fn rejects_foreach_loops() {
     let for_error = super::transpile(
         r#"
         public class Box {
             public static int Sum(int value) {
-                for (int i = 0; i < value; i++) { return i; }
+                foreach (int i in new int[] { value }) { return i; }
             }
         }
         "#,
@@ -224,5 +224,66 @@ fn while_rejects_unproven_flow_and_unsupported_transfers() {
         let source = format!("public class C {{ public static int F(int n) {{ {body} }} }}");
         let error = super::transpile(&source).unwrap_err();
         assert!(error.contains(reason), "{body}: {error}");
+    }
+}
+
+#[test]
+fn classic_for_preserves_order_scope_and_dynamic_bounds() {
+    let mut rust = String::new();
+    for method in [
+        "int Sum(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }",
+        "int Dynamic(int n) { int s = 0; for (var i = 0; i < n; ++i) { s += i; n--; } return s; }",
+        "int Nested(int n) { int s = 0; for (int i=0; i<n; i++) for (int j=0; j<i; j++) s++; return s; }",
+        "int Order(int n) { int i; int s = 0; for (i = n++; i < n++ + 2; i += 2) { s = s * 10 + i; } return s * 100 + i * 10 + n; }",
+        "int Siblings(int n) { int s = 0; for (int i=0; i<n; i++) s++; for (int i=n; i>0; i--) s++; return s; }",
+        "int Body(int n) { int x; for (int i=0; i<n; i += x) { x = 1; } x = 3; return x; }",
+        "int Early(int n) { for (int i = 0; i < n; i++) { if (i == 2) return i; } return -1; }",
+        "int First(int n) { for (int i=0; i<n; i++) return i; return -1; }",
+        "int Empty(int n) { int i; for (i = 0; i < n; i = i + 1); return i; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{method}: {e}")));
+    }
+    super::assert_runs(
+        "classic_for",
+        &rust,
+        r#"
+        assert_eq!((sum(0), sum(5)), (0, 10));
+        assert_eq!(dynamic(5), 3);
+        assert_eq!(nested(5), 10);
+        assert_eq!(order(1), 13576);
+        assert_eq!(siblings(4), 8);
+        assert_eq!((body(0), body(4)), (3, 3));
+        assert_eq!((early(1), early(4)), (-1, 2));
+        assert_eq!((first(0), first(3)), (-1, 0));
+        assert_eq!((empty(0), empty(4)), (0, 4));
+    "#,
+    );
+}
+
+#[test]
+fn classic_for_rejects_invalid_flow_and_unsupported_headers() {
+    for body in [
+        "for (int i=0; i<n; i++) { } return i;",
+        "int x; for (int i=0; i<n; i++) x=i; return x;",
+        "int x; for (int i=0; i<n; i+=x) { } return 1;",
+        "for (int i=0; i<n; i+=x) { int x = 1; } return 1;",
+        "for (int i=0; i<n; i++) return i;",
+        "for (int i=0; i<n; missing++) return i; return n;",
+        "for (int i=0; i; i++) { } return n;",
+        "for (int i=0; i<n; i++) { int i=2; } return n;",
+        "for (int i=0,j=0; i<n; i++) { } return n;",
+        "int i; for (i=0,n=1; i<n; i++) { } return n;",
+        "for (int i=0; i<n; i++,n--) { } return n;",
+        "for (int i; n>0; n--) { } return n;",
+        "for (; n>0; n--) { } return n;",
+        "for (int i=0; ; i++) { } return n;",
+        "for (int i=0; i<n;) i++; return n;",
+        "for (int i=0; i<n; i+1) { } return n;",
+        "for (int i=0; i<n; i++) break; return n;",
+        "for (int i=0; i<n; i++) continue; return n;",
+    ] {
+        let source = format!("public class C {{ public static int F(int n) {{ {body} }} }}");
+        assert!(super::transpile(&source).is_err(), "{body}");
     }
 }

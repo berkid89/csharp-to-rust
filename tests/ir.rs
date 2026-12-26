@@ -315,7 +315,7 @@ fn invalid_source_returns_an_error() {
         r#"
         public class Box {
             public static int Sum(int value) {
-                for (int i = 0; i < value; i++) { return i; }
+                foreach (int i in new int[] { value }) { return i; }
             }
         }
         "#,
@@ -556,4 +556,29 @@ fn while_ir_marks_repeated_outer_writes_but_not_fresh_body_locals() {
         panic!("expected inner declaration")
     };
     assert!(!inner[0].is_mutable());
+}
+
+#[test]
+fn classic_for_lowers_to_scoped_initializer_and_while() {
+    let method = analyze_method(
+        "public class C { public static int F(int n) {
+        for (int i = 0; i < n; i++) { n--; } return n;
+    } }",
+    )
+    .unwrap();
+    let Statement::Block(scope) = &method.body()[0] else {
+        panic!("expected loop scope")
+    };
+    let [Statement::Let(locals), Statement::While { condition, body }] = scope.as_slice() else {
+        panic!("expected initializer and loop")
+    };
+    assert!(locals[0].is_mutable());
+    assert_eq!(condition.ty(), PrimitiveType::Bool);
+    let Statement::Block(steps) = body.as_ref() else {
+        panic!("expected loop steps")
+    };
+    assert!(
+        matches!(steps.as_slice(), [Statement::Block(_), Statement::Expression(update)] if
+        matches!(update.kind(), ExprKind::Update(UpdateOp::PostIncrement, name) if name == "i"))
+    );
 }

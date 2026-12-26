@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **13 supported**, **9 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **13 supported**, **10 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -42,7 +42,8 @@ Tracked features: **13 supported**, **9 partial**, **24 unsupported**. These are
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
 | [while loops](#feature-while-loops) | Partial | A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused. |
-| [other loops](#feature-other-loops) | Unsupported | `for`, `foreach`, and `do` are refused. |
+| [classic for loops](#feature-classic-for-loops) | Partial | Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused. |
+| [other loops](#feature-other-loops) | Unsupported | `foreach` and `do` are refused. |
 | [switch statements](#feature-switch-statements) | Unsupported | A `switch` statement is refused. |
 | [local functions](#feature-local-functions) | Unsupported | A function declared inside a method is refused. |
 | [exception handling](#feature-exception-handling) | Unsupported | `try` and `catch` are refused. |
@@ -750,25 +751,85 @@ public class Box { public static int Skip(int n) { while (n > 0) { n--; continue
 public class Box { public static int Bad(int n) { while (n) n--; return n; } }
 ```
 
+<a id="feature-classic-for-loops"></a>
+
+### classic for loops
+
+**Status: Partial.** Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused.
+
+**Example 1: Accepted.**
+
+```csharp
+public class Box { public static int Sum(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; } }
+```
+
+```rust
+pub fn sum(n: i32) -> i32 {
+    let mut s: i32 = 0;
+    {
+        let mut i: i32 = 0;
+        while i < n {
+            s = i32::wrapping_add(s, i);
+            i = i32::wrapping_add(i, 1);
+        }
+    }
+    return s;
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static int Count(int n) { int i; for (i = 0; i < n; i += 2) { n--; } return i; } }
+```
+
+```rust
+pub fn count(mut n: i32) -> i32 {
+    let mut i: i32;
+    {
+        i = 0;
+        while i < n {
+            {
+                n = i32::wrapping_sub(n, 1);
+            }
+            i = i32::wrapping_add(i, 2);
+        }
+    }
+    return i;
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Skip(int n) { for (; n > 0; n--) { } return n; } }
+```
+
+**Example 4: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Many(int n) { for (int i=0; i<n; i++, n--) { } return n; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Leak(int n) { for (int i=0; i<n; i++) { } return i; } }
+```
+
 <a id="feature-other-loops"></a>
 
 ### other loops
 
-**Status: Unsupported.** `for`, `foreach`, and `do` are refused.
+**Status: Unsupported.** `foreach` and `do` are refused.
 
 **Example 1: Unsupported (rejected).**
-
-```csharp
-public class Box { public static int Sum(int value) { for (int i = 0; i < value; i++) { return i; } return 0; } }
-```
-
-**Example 2: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static int Sum(int value) { foreach (int i in new int[] { value }) { return i; } return 0; } }
 ```
 
-**Example 3: Unsupported (rejected).**
+**Example 2: Unsupported (rejected).**
 
 ```csharp
 public class Box { public static int Sum(int value) { do { return value; } while (value > 0); } }

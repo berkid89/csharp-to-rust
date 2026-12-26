@@ -40,6 +40,16 @@ pub(crate) fn check_local<'src>(
                 location(node)
             )
         })?;
+    check_declaration(declaration, source, scope, flow, needs_mut)
+}
+
+pub(crate) fn check_declaration<'src>(
+    declaration: Node,
+    source: &'src str,
+    scope: &mut Scope<'src>,
+    flow: &mut Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Statement, String> {
     let type_node = declaration.child_by_field_name("type").ok_or_else(|| {
         format!(
             "local declaration is missing a type at {}",
@@ -48,7 +58,7 @@ pub(crate) fn check_local<'src>(
     })?;
     let declared = if concrete(type_node).kind() == "implicit_type" {
         // A class named var takes precedence over the contextual keyword.
-        let class = std::iter::successors(Some(node), |n| n.parent())
+        let class = std::iter::successors(Some(declaration), |n| n.parent())
             .find(|n| n.kind() == "class_declaration")
             .and_then(|n| n.child_by_field_name("name"));
         if class.is_some_and(|name| matches!(node_text(name, source), "var" | "@var")) {
