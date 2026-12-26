@@ -72,7 +72,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with standard gates, CLI and Roslyn differential tests. The checker tracks condition-specific assignment into each arm and joins paths afterward. It conservatively refuses reads that depend on correlating the boolean result with arm-specific writes. Exhaustive IR matches need `ExprKind::Conditional`.
   - Type-check bool condition and matching primitive arms; emit Rust `if` expression; carry separate true/false assignment states through checked flow and evaluate only the selected arm.
   - Acceptance: nested ternaries, short-circuit side effects, branch assignments and invalid condition/type mismatches tested; mixed-type arms remain rejected.
-- [ ] **CS2RS-010 · P1 · S · Ready — Add inferred `var` locals**
+- [x] **CS2RS-010 · P1 · S · Done — Add inferred `var` locals**
+  - Verified on `codex/cs2rs-001` with the standard gates, generated Rust execution, typed IR, CLI and Roslyn comparisons. Inference requires a single initialized scalar. A class named `var` shadows the contextual keyword.
   - Support `var` with exactly one initializer of an existing supported type, using checked expression type. Reject missing initializer, multiple declarators, null/unsupported inference and malformed syntax.
   - Acceptance: all four supported scalar types, mutation and invalid shapes tested; existing explicit local rules unchanged.
 - [ ] **CS2RS-011 · P1 · M · Ready — Support safe implicit numeric widening**

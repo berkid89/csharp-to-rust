@@ -205,6 +205,34 @@ class Program {
             "return b ? -0.0 : 0.5;",
             &["true", "false"],
         ),
+        (
+            "inferint",
+            "int",
+            "int x",
+            "var old = x++; old += x; return old * 10 + x;",
+            &["3", "2147483647"],
+        ),
+        (
+            "infersingle",
+            "float",
+            "float x",
+            "var y = x * .5f; y += 1f; return y;",
+            &["6.0", "-3.0"],
+        ),
+        (
+            "inferwide",
+            "double",
+            "bool b",
+            "var y = b ? -0.0 : 2d; return y;",
+            &["true", "false"],
+        ),
+        (
+            "inferflag",
+            "int",
+            "int x",
+            "var flag = x > 0; flag = !flag; return flag ? 1 : 0;",
+            &["2", "0"],
+        ),
         ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
         (
             "mul",
@@ -363,6 +391,9 @@ class Program {
 
     let mut invalid = String::from("class Program { static void Main() {} }\n");
     let examples = [
+        ("CS0818", "var x; return 0;"),
+        ("CS0819", "var x = 1, y = 2; return 0;"),
+        ("CS0815", "var x = null; return 0;"),
         ("CS0165", "{ int x = 1; } { int x; return x; }"),
         ("CS0220", "return 2147483647 + 1;"),
         ("CS0020", "return 5 / (2 - 2);"),

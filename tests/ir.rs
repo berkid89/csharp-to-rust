@@ -440,3 +440,32 @@ fn conditional_ir_keeps_the_selector_and_both_typed_arms() {
     ));
     assert!(matches!(alternative.kind(), ExprKind::Integer(0)));
 }
+
+#[test]
+fn inferred_local_ir_records_checked_types_and_mutability() {
+    let method = analyze_method(
+        "public class C { public static int F(int x) {
+        var n = x++; var a = 1f; var b = 2.0; var ok = n > 0;
+        if (ok) { n++; } return n;
+    } }",
+    )
+    .unwrap();
+    for (index, ty) in [
+        PrimitiveType::I32,
+        PrimitiveType::F32,
+        PrimitiveType::F64,
+        PrimitiveType::Bool,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Statement::Let(locals) = &method.body()[index] else {
+            panic!("expected local")
+        };
+        assert_eq!(locals.len(), 1);
+        assert_eq!(locals[0].primitive_type(), ty);
+        assert_eq!(locals[0].initializer().unwrap().ty(), ty);
+        assert_eq!(locals[0].is_mutable(), index == 0);
+    }
+    assert!(method.parameters()[0].is_mutable());
+}

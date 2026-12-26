@@ -36,7 +36,7 @@ Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are
 | [generics](#feature-generics) | Unsupported | A generic class is refused. |
 | [strings](#feature-strings) | Unsupported | The `string` type is refused. |
 | [collections](#feature-collections) | Unsupported | A constructed collection type such as `List<int>` is refused. |
-| [locals](#feature-locals) | Supported | A local has an explicit primitive type. The initializer is optional. |
+| [locals](#feature-locals) | Supported | Explicit primitive locals may omit the initializer. `var` requires one initialized declarator and infers `int`, `float`, `double`, or `bool` from its checked expression. A class named `var` prevents inference. |
 | [definite assignment](#feature-definite-assignment) | Partial | A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment. |
 | [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
@@ -400,7 +400,7 @@ public class Box { public static int First(System.Collections.Generic.List<int> 
 
 ### locals
 
-**Status: Supported.** A local has an explicit primitive type. The initializer is optional.
+**Status: Supported.** Explicit primitive locals may omit the initializer. `var` requires one initialized declarator and infers `int`, `float`, `double`, or `bool` from its checked expression. A class named `var` prevents inference.
 
 **Example 1: Accepted.**
 
@@ -413,6 +413,65 @@ pub fn sum(a: f32, weight: f32) -> f32 {
     let weighted: f32 = a * weight;
     return weighted;
 }
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static int Next(int x) { var old = x++; old += x; return old; } }
+```
+
+```rust
+pub fn next(mut x: i32) -> i32 {
+    let mut old: i32 = { let previous = x; x = i32::wrapping_add(previous, 1); previous };
+    old = i32::wrapping_add(old, x);
+    return old;
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static double Choose(double x) { var positive = x > 0.0; var y = positive ? x : -x; return y; } }
+```
+
+```rust
+pub fn choose(x: f64) -> f64 {
+    let positive: bool = x > 0.0f64;
+    let y: f64 = if positive { x } else { -x };
+    return y;
+}
+```
+
+**Example 4: Accepted.**
+
+```csharp
+public class Box { public static float Half(float x) { var y = x * .5f; return y; } }
+```
+
+```rust
+pub fn half(x: f32) -> f32 {
+    let y: f32 = x * 0.5f32;
+    return y;
+}
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Missing() { var x; return 0; } }
+```
+
+**Example 6: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Many() { var x = 1, y = 2; return x; } }
+```
+
+**Example 7: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Empty() { var x = null; return 0; } }
 ```
 
 <a id="feature-definite-assignment"></a>

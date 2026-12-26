@@ -352,3 +352,60 @@ fn rejects_invalid_compound_assignments() {
         assert!(error.contains(reason), "{statement}: {error}");
     }
 }
+
+#[test]
+fn inferred_locals_preserve_types_scope_and_initializer_effects() {
+    let mut rust = String::new();
+    for method in [
+        "int Capture(int x) { var old = x++; old += x; return old * 10 + x; }",
+        "float Scale(float x) { var y = x * .5f; y += 1f; return y; }",
+        "double Wide(bool b) { var y = b ? -0.0 : 2d; return y; }",
+        "bool Toggle(int x) { var flag = x > 0; flag = !flag; return flag; }",
+        "int Scoped() { int n; { var x = (n = 2); x++; n += x; } { var x = n; return x; } }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{method}: {e}")));
+    }
+    assert!(
+        rust.contains("let mut x: i32") && rust.contains("let x: i32"),
+        "{rust}"
+    );
+    super::assert_runs(
+        "inferred",
+        &rust,
+        r#"
+        assert_eq!(capture(3), 74);
+        assert_eq!(scale(6.0), 4.0);
+        assert_eq!(wide(true).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(wide(false), 2.0);
+        assert!(!toggle(2) && toggle(0));
+        assert_eq!(scoped(), 5);
+    "#,
+    );
+}
+
+#[test]
+fn rejects_invalid_inferred_locals() {
+    for (body, reason) in [
+        ("var x;", "initializer"),
+        ("var x = 1, y = 2;", "one declarator"),
+        ("var x = null;", "null"),
+        ("var x = 1m;", "decimal"),
+        ("var x = new int[2];", "array"),
+        ("var x = ;", "syntax error"),
+        ("var x = x;", "unknown name"),
+        ("int y; var x = y;", "read before it is assigned"),
+        ("var x = 1; x = 2.0;", "cannot use double"),
+        ("{ var x = 1; } var y = x;", "unknown name"),
+        ("@var x = 1;", "unsupported type"),
+    ] {
+        let source = format!("public class C {{ public static int F() {{ {body} return 0; }} }}");
+        let err = super::transpile(&source).unwrap_err();
+        assert!(err.contains(reason), "{body}: {err}");
+    }
+    for class in ["var", "@var"] {
+        let source =
+            format!("public class {class} {{ public static int F() {{ var x = 1; return x; }} }}");
+        assert!(super::transpile(&source).is_err(), "{source}");
+    }
+}

@@ -40,15 +40,24 @@ pub(crate) fn check_local<'src>(
                 location(node)
             )
         })?;
-    let primitive_type = map_type(
-        declaration.child_by_field_name("type").ok_or_else(|| {
-            format!(
-                "local declaration is missing a type at {}",
-                location(declaration)
-            )
-        })?,
-        source,
-    )?;
+    let type_node = declaration.child_by_field_name("type").ok_or_else(|| {
+        format!(
+            "local declaration is missing a type at {}",
+            location(declaration)
+        )
+    })?;
+    let declared = if concrete(type_node).kind() == "implicit_type" {
+        // A class named var takes precedence over the contextual keyword.
+        let class = std::iter::successors(Some(node), |n| n.parent())
+            .find(|n| n.kind() == "class_declaration")
+            .and_then(|n| n.child_by_field_name("name"));
+        if class.is_some_and(|name| matches!(node_text(name, source), "var" | "@var")) {
+            return Err(format!("unsupported type 'var' at {}", location(type_node)));
+        }
+        None
+    } else {
+        Some(map_type(type_node, source)?)
+    };
 
     let declarators: Vec<Node> = raw_children(declaration)
         .into_iter()
@@ -61,15 +70,16 @@ pub(crate) fn check_local<'src>(
         ));
     }
 
+    if declared.is_none() && declarators.len() != 1 {
+        return Err(format!(
+            "var requires exactly one declarator at {}",
+            location(declaration)
+        ));
+    }
     let mut locals = Vec::with_capacity(declarators.len());
     for declarator in declarators {
         locals.push(check_declarator(
-            declarator,
-            source,
-            scope,
-            primitive_type,
-            flow,
-            needs_mut,
+            declarator, source, scope, declared, flow, needs_mut,
         )?);
     }
     Ok(Statement::Let(locals))
@@ -79,7 +89,7 @@ pub(crate) fn check_declarator<'src>(
     node: Node,
     source: &'src str,
     scope: &mut Scope<'src>,
-    declared: PrimitiveType,
+    declared: Option<PrimitiveType>,
     flow: &mut Flow<'src>,
     needs_mut: &mut HashSet<String>,
 ) -> Result<Local, String> {
@@ -105,25 +115,29 @@ pub(crate) fn check_declarator<'src>(
     let initializer_node = raw_children(node)
         .into_iter()
         .find(|child| child.id() != name_node.id());
-    let initializer = if let Some(initializer_node) = initializer_node {
+    let (ty, initializer) = if let Some(initializer_node) = initializer_node {
         let checked = check_expression(initializer_node, source, scope, flow.clone(), needs_mut)?;
-        expect_type(checked.expr.ty, declared, initializer_node)?;
+        if let Some(expected) = declared {
+            expect_type(checked.expr.ty, expected, initializer_node)?;
+        }
         *flow = checked.after();
-        Some(checked.expr)
+        (checked.expr.ty, Some(checked.expr))
     } else {
-        None
+        let ty =
+            declared.ok_or_else(|| format!("var requires an initializer at {}", location(node)))?;
+        (ty, None)
     };
     // The initializer cannot see this local. Declaring it afterward keeps
     // `int value = value` out of scope instead of emitting a Rust binding
     // that reads itself.
-    let name = scope.declare(csharp_name, declared, "local", name_node)?;
+    let name = scope.declare(csharp_name, ty, "local", name_node)?;
     if initializer.is_some() {
         flow.maybe.remove(csharp_name);
         flow.assigned.insert(csharp_name);
     }
     Ok(Local {
         name,
-        ty: declared,
+        ty,
         mutable: false,
         initializer,
     })
@@ -457,11 +471,27 @@ use super::{Feature, accept, invalid, reject, row};
 pub(crate) const ROWS: &[Feature] = &[
     row(
         "locals",
-        "A local has an explicit primitive type. The initializer is optional.",
+        "Explicit primitive locals may omit the initializer. `var` requires one initialized declarator and infers `int`, `float`, `double`, or `bool` from its checked expression. A class named `var` prevents inference.",
         &[],
-        &[accept(
-            "public class Box { public static float Sum(float a, float weight) { float weighted = a * weight; return weighted; } }",
-        )],
+        &[
+            accept(
+                "public class Box { public static float Sum(float a, float weight) { float weighted = a * weight; return weighted; } }",
+            ),
+            accept(
+                "public class Box { public static int Next(int x) { var old = x++; old += x; return old; } }",
+            ),
+            accept(
+                "public class Box { public static double Choose(double x) { var positive = x > 0.0; var y = positive ? x : -x; return y; } }",
+            ),
+            accept(
+                "public class Box { public static float Half(float x) { var y = x * .5f; return y; } }",
+            ),
+            invalid("public class Box { public static int Missing() { var x; return 0; } }"),
+            invalid(
+                "public class Box { public static int Many() { var x = 1, y = 2; return x; } }",
+            ),
+            invalid("public class Box { public static int Empty() { var x = null; return 0; } }"),
+        ],
     ),
     row(
         "definite assignment",

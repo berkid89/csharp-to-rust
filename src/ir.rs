@@ -112,7 +112,7 @@ impl Local {
         &self.name
     }
 
-    /// The declared type.
+    /// The explicit type or the type inferred from a `var` initializer.
     pub fn primitive_type(&self) -> PrimitiveType {
         self.ty
     }
