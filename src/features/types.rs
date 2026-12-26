@@ -1,6 +1,7 @@
 use tree_sitter::Node;
 
 use crate::PrimitiveType;
+use crate::ir::{Expr, ExprKind};
 
 impl PrimitiveType {
     pub(crate) fn rust(self) -> &'static str {
@@ -23,12 +24,25 @@ pub(crate) fn expect_type(
         Ok(())
     } else {
         Err(format!(
-            "cannot use {} where {} is required at {}; implicit numeric conversions are not supported",
+            "cannot use {} where {} is required at {}",
             actual.csharp(),
             expected.csharp(),
             location(node)
         ))
     }
+}
+
+/// Keep widening explicit in the IR so every intermediate rounds at its own type.
+pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, String> {
+    use PrimitiveType::*;
+    if matches!((expr.ty, target), (I32, F32 | F64) | (F32, F64)) {
+        return Ok(Expr {
+            ty: target,
+            kind: ExprKind::Widen(Box::new(expr)),
+        });
+    }
+    expect_type(expr.ty, target, node)?;
+    Ok(expr)
 }
 
 pub(crate) fn map_type(node: Node, source: &str) -> Result<PrimitiveType, String> {
@@ -86,11 +100,22 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "implicit numeric conversions",
-        "An `int` is not converted to `float` or `double` implicitly.",
+        "`int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported.",
         &[],
-        &[reject(
-            "public class Box { public static float Id(int value) { return value; } }",
-        )],
+        &[
+            accept("public class Box { public static float Id(int value) { return value; } }"),
+            accept(
+                "public class Box { public static double Via(int x) { float y = x; double z; z = y; return z; } }",
+            ),
+            accept("public class Box { public static double Half(int x) { return x / 2.0; } }"),
+            accept(
+                "public class Box { public static bool Equal(int x, float y) { return x == y; } }",
+            ),
+            reject(
+                "public class Box { public static double Mixed(bool b) { return b ? 1 : 2.0; } }",
+            ),
+            invalid("public class Box { public static float Narrow(double x) { return x; } }"),
+        ],
     ),
     row(
         "arrays",

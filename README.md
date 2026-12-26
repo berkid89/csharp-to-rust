@@ -63,6 +63,8 @@ Downstream code that matches operators exhaustively must handle `UnaryOp::BitNot
 
 Exhaustive matches on `ExprKind` must handle `Conditional`. Evaluate its boolean `condition` once, then evaluate only `consequence` or `alternative`. Both arms have the same primitive type.
 
+Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand keeps its original type. The enclosing expression gives the destination type. Apply that conversion before the next operation to preserve rounding. For example, converting `16777217` through `float` to `double` yields `16777216`, while direct conversion to `double` preserves the integer exactly.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

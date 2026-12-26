@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **13 supported**, **7 partial**, **25 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -30,7 +30,7 @@ Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are
 | [snake_case names](#feature-snake-case-names) | Supported | Plain ASCII identifiers that map to non-keyword Rust names. PascalCase becomes snake_case; C# names stay case-sensitive and Rust name collisions are disambiguated. Escaped identifiers and non-ASCII names are refused. |
 | [primitive types](#feature-primitive-types) | Supported | `int`, `float`, `double`, and `bool`. |
 | [void methods](#feature-void-methods) | Unsupported | A `void` return type is refused. |
-| [implicit numeric conversions](#feature-implicit-numeric-conversions) | Unsupported | An `int` is not converted to `float` or `double` implicitly. |
+| [implicit numeric conversions](#feature-implicit-numeric-conversions) | Partial | `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported. |
 | [arrays](#feature-arrays) | Unsupported | An array type such as `int[]` is refused. |
 | [interfaces](#feature-interfaces) | Unsupported | An interface declaration is refused. |
 | [generics](#feature-generics) | Unsupported | A generic class is refused. |
@@ -38,7 +38,7 @@ Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are
 | [collections](#feature-collections) | Unsupported | A constructed collection type such as `List<int>` is refused. |
 | [locals](#feature-locals) | Supported | Explicit primitive locals may omit the initializer. `var` requires one initialized declarator and infers `int`, `float`, `double`, or `bool` from its checked expression. A class named `var` prevents inference. |
 | [definite assignment](#feature-definite-assignment) | Partial | A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment. |
-| [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported. |
+| [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Only plain assignment accepts implicit widening. Other compound operators are unsupported. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
 | [loops](#feature-loops) | Unsupported | `for`, `foreach`, `while`, and `do`. |
@@ -46,9 +46,9 @@ Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are
 | [local functions](#feature-local-functions) | Unsupported | A function declared inside a method is refused. |
 | [exception handling](#feature-exception-handling) | Unsupported | `try` and `catch` are refused. |
 | [parentheses](#feature-parentheses) | Supported | Parentheses in the C# source are kept in the Rust. |
-| [arithmetic and comparison operators](#feature-arithmetic-and-comparison-operators) | Supported | `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` on matching supported primitive types. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust. |
+| [arithmetic and comparison operators](#feature-arithmetic-and-comparison-operators) | Supported | `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` promote numeric operands to the wider type before each operation. Equality also supports two booleans. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust. |
 | [integer bitwise operators and shifts](#feature-integer-bitwise-operators-and-shifts) | Partial | `&`, `\|`, `^`, `~`, `<<` and `>>` support only `int` operands. Shift counts use the low five bits, including negative counts. Left shift discards high bits and right shift extends the sign. Boolean `&`, `\|`, `^`, unsigned types and `>>>` are unsupported. |
-| [remainder](#feature-remainder) | Partial | `%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor. |
+| [remainder](#feature-remainder) | Supported | `%` promotes numeric operands to the wider type. A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor. |
 | [boolean && and \|\|](#feature-boolean-and) | Supported | The right operand of `&&` and `\|\|` is checked only on the path that evaluates it. |
 | [unary ! and -](#feature-unary-and) | Supported | Boolean negation and arithmetic negation. |
 | [method calls](#feature-method-calls) | Unsupported | Calling a method is refused. |
@@ -328,12 +328,69 @@ public class Box { public static void Run() { return; } }
 
 ### implicit numeric conversions
 
-**Status: Unsupported.** An `int` is not converted to `float` or `double` implicitly.
+**Status: Partial.** `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported.
 
-**Example 1: Unsupported (rejected).**
+**Example 1: Accepted.**
 
 ```csharp
 public class Box { public static float Id(int value) { return value; } }
+```
+
+```rust
+pub fn id(value: i32) -> f32 {
+    ((value) as f32)
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static double Via(int x) { float y = x; double z; z = y; return z; } }
+```
+
+```rust
+pub fn via(x: i32) -> f64 {
+    let y: f32 = ((x) as f32);
+    let z: f64;
+    z = ((y) as f64);
+    return z;
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static double Half(int x) { return x / 2.0; } }
+```
+
+```rust
+pub fn half(x: i32) -> f64 {
+    ((x) as f64) / 2.0f64
+}
+```
+
+**Example 4: Accepted.**
+
+```csharp
+public class Box { public static bool Equal(int x, float y) { return x == y; } }
+```
+
+```rust
+pub fn equal(x: i32, y: f32) -> bool {
+    ((x) as f32) == y
+}
+```
+
+**Example 5: Unsupported (rejected).**
+
+```csharp
+public class Box { public static double Mixed(bool b) { return b ? 1 : 2.0; } }
+```
+
+**Example 6: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static float Narrow(double x) { return x; } }
 ```
 
 <a id="feature-arrays"></a>
@@ -520,7 +577,7 @@ public class Box { public static int Read() { int count; return count; } }
 
 ### assignment
 
-**Status: Partial.** Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported.
+**Status: Partial.** Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Only plain assignment accepts implicit widening. Other compound operators are unsupported.
 
 **Example 1: Accepted.**
 
@@ -724,7 +781,7 @@ pub fn compute(a: f32, b: f32, c: f32) -> f32 {
 
 ### arithmetic and comparison operators
 
-**Status: Supported.** `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` on matching supported primitive types. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust.
+**Status: Supported.** `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` promote numeric operands to the wider type before each operation. Equality also supports two booleans. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust.
 
 **Example 1: Accepted.**
 
@@ -784,7 +841,7 @@ public class Box { public static int Logical(int x) { return x >>> 1; } }
 
 ### remainder
 
-**Status: Partial.** `%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.
+**Status: Supported.** `%` promotes numeric operands to the wider type. A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.
 
 **Example 1: Accepted.**
 
@@ -822,10 +879,16 @@ pub fn rem(x: f64) -> f64 {
 }
 ```
 
-**Example 4: Unsupported (rejected).**
+**Example 4: Accepted.**
 
 ```csharp
 public class Box { public static float Rem(int x) { return x % 2f; } }
+```
+
+```rust
+pub fn rem(x: i32) -> f32 {
+    ((x) as f32) % 2f32
+}
 ```
 
 **Example 5: Invalid (rejected; excluded from support status).**

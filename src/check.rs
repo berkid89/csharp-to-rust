@@ -9,7 +9,7 @@ use crate::features::literals::{check_integer, check_real};
 use crate::features::method::{check_method, return_value, single_class, single_method};
 use crate::features::names::rust_name;
 use crate::features::operators::{check_binary, check_postfix, check_prefix};
-use crate::features::types::expect_type;
+use crate::features::types::coerce;
 use crate::features::variables::{check_assignment, check_local, is_side_effect, require_assigned};
 
 impl PrimitiveType {
@@ -272,10 +272,9 @@ pub(crate) fn check_statement<'src>(
         "return_statement" => {
             let value = return_value(node)?;
             let checked = check_expression(value, source, scope, flow.clone(), needs_mut)?;
-            expect_type(checked.expr.ty, return_type, value)?;
             *flow = checked.after();
             flow.reachable = false;
-            Ok(Statement::Return(checked.expr))
+            Ok(Statement::Return(coerce(checked.expr, return_type, value)?))
         }
         "local_declaration_statement" => check_local(node, source, scope, flow, needs_mut),
         "if_statement" => check_if(node, source, scope, return_type, flow, needs_mut),

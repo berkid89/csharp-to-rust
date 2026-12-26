@@ -10,7 +10,7 @@ use crate::check::{
 };
 use crate::emit::{emit_expr, indent};
 use crate::features::operators::binary_type;
-use crate::features::types::{expect_type, map_type};
+use crate::features::types::{coerce, map_type};
 use crate::ir::{BinaryOp, Expr, ExprKind, Local, Statement, UpdateOp};
 
 pub(crate) fn check_local<'src>(
@@ -117,11 +117,9 @@ pub(crate) fn check_declarator<'src>(
         .find(|child| child.id() != name_node.id());
     let (ty, initializer) = if let Some(initializer_node) = initializer_node {
         let checked = check_expression(initializer_node, source, scope, flow.clone(), needs_mut)?;
-        if let Some(expected) = declared {
-            expect_type(checked.expr.ty, expected, initializer_node)?;
-        }
         *flow = checked.after();
-        (checked.expr.ty, Some(checked.expr))
+        let ty = declared.unwrap_or(checked.expr.ty);
+        (ty, Some(coerce(checked.expr, ty, initializer_node)?))
     } else {
         let ty =
             declared.ok_or_else(|| format!("var requires an initializer at {}", location(node)))?;
@@ -270,8 +268,7 @@ pub(crate) fn check_assignment<'src>(
             ty,
         }
     } else {
-        expect_type(value.expr.ty, ty, right)?;
-        value.expr
+        coerce(value.expr, ty, right)?
     };
     write_binding(&mut after, csharp_name, &rust_name, needs_mut);
     // The stored value is a single result. Path-sensitive reads inside the
@@ -512,7 +509,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "assignment",
-        "Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Implicit conversions and other compound operators are unsupported.",
+        "Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Only plain assignment accepts implicit widening. Other compound operators are unsupported.",
         &[],
         &[
             accept(

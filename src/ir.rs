@@ -197,7 +197,7 @@ impl Expr {
     }
 
     // A conditional is constant only if the condition and both arms are constant.
-    fn constant_choice<T>(&self, evaluate: fn(&Expr) -> Option<T>) -> Option<T> {
+    fn constant_choice<T>(&self, evaluate: impl Fn(&Expr) -> Option<T>) -> Option<T> {
         let ExprKind::Conditional {
             condition,
             consequence,
@@ -217,13 +217,13 @@ impl Expr {
     fn constant_number(&self) -> Option<f64> {
         match self.ty {
             PrimitiveType::I32 => self.constant_integer().map(f64::from),
-            PrimitiveType::F32 => self.constant_real::<f32>().map(f64::from),
-            PrimitiveType::F64 => self.constant_real::<f64>(),
+            PrimitiveType::F32 => self.constant_real::<f32>(|n| n as f32).map(f64::from),
+            PrimitiveType::F64 => self.constant_real::<f64>(|n| n),
             PrimitiveType::Bool => None,
         }
     }
 
-    fn constant_real<T>(&self) -> Option<T>
+    fn constant_real<T>(&self, convert: fn(f64) -> T) -> Option<T>
     where
         T: std::str::FromStr
             + std::ops::Neg<Output = T>
@@ -236,12 +236,16 @@ impl Expr {
         use BinaryOp::*;
         match &self.kind {
             ExprKind::Real(text) => text.replace('_', "").parse().ok(),
-            ExprKind::Group(inner) => inner.constant_real(),
-            ExprKind::Unary(UnaryOp::Negate, inner) => Some(-inner.constant_real::<T>()?),
-            ExprKind::Conditional { .. } => self.constant_choice(Self::constant_real::<T>),
+            // Every i32 and f32 is exactly representable as f64.
+            ExprKind::Widen(inner) => Some(convert(inner.constant_number()?)),
+            ExprKind::Group(inner) => inner.constant_real(convert),
+            ExprKind::Unary(UnaryOp::Negate, inner) => Some(-inner.constant_real::<T>(convert)?),
+            ExprKind::Conditional { .. } => {
+                self.constant_choice(|expr| expr.constant_real(convert))
+            }
             ExprKind::Binary(op, left, right) => {
-                let a = left.constant_real::<T>()?;
-                let b = right.constant_real::<T>()?;
+                let a = left.constant_real::<T>(convert)?;
+                let b = right.constant_real::<T>(convert)?;
                 Some(match op {
                     Add => a + b,
                     Subtract => a - b,
@@ -315,6 +319,9 @@ pub enum ExprKind {
     Bool(bool),
     /// Source parentheses or grouping that preserves a compound assignment RHS.
     Group(Box<Expr>),
+    /// Implicit numeric widening. The enclosing expression gives the destination
+    /// type and the operand retains its original checked type.
+    Widen(Box<Expr>),
     /// A unary operator and its operand.
     Unary(UnaryOp, Box<Expr>),
     /// A binary operator and its operands, in source order.

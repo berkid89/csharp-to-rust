@@ -142,8 +142,8 @@ fn rejects_invalid_remainder_operands() {
     for (expr, reason) in [
         ("3 % (1 - 1)", "division by zero"),
         ("true % false", "cannot apply '%'"),
-        ("1 % 2f", "implicit numeric conversions"),
-        ("1f % 2.0", "implicit numeric conversions"),
+        ("1 % 2f", "cannot use float where int is required"),
+        ("1f % 2.0", "cannot use double where int is required"),
     ] {
         let source = format!("public class C {{ public static int F() {{ return {expr}; }} }}");
         let error = super::transpile(&source).unwrap_err();

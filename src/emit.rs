@@ -70,6 +70,13 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
         ExprKind::Real(number) => emit_real(number, expr.ty, out),
         ExprKind::Bool(value) => emit_bool(*value, out),
         ExprKind::Group(inner) => emit_group(inner, out),
+        ExprKind::Widen(inner) => {
+            out.push('(');
+            emit_group(inner, out);
+            out.push_str(" as ");
+            out.push_str(expr.ty.rust());
+            out.push(')');
+        }
         ExprKind::Unary(operator, operand) => emit_unary(*operator, operand, expr.ty, out),
         ExprKind::Binary(operator, left, right) => {
             emit_binary(*operator, left, right, expr.ty, out)

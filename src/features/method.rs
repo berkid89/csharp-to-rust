@@ -10,7 +10,7 @@ use crate::check::{
 };
 use crate::features::attributes::method_attributes;
 use crate::features::names::rust_name;
-use crate::features::types::{expect_type, map_type};
+use crate::features::types::{coerce, map_type};
 use crate::ir::{Method, Parameter, Statement};
 
 pub(crate) fn single_class(root: Node) -> Result<Node, String> {
@@ -355,8 +355,11 @@ pub(crate) fn check_expression_body<'src>(
         Flow::with_parameters(scope),
         needs_mut,
     )?;
-    expect_type(checked.expr.ty, return_type, expression)?;
-    Ok(vec![Statement::Return(checked.expr)])
+    Ok(vec![Statement::Return(coerce(
+        checked.expr,
+        return_type,
+        expression,
+    )?)])
 }
 
 pub(crate) fn write_signature(method: &Method) -> String {

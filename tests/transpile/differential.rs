@@ -233,6 +233,77 @@ class Program {
             "var flag = x > 0; flag = !flag; return flag ? 1 : 0;",
             &["2", "0"],
         ),
+        (
+            "widen",
+            "float",
+            "int x",
+            "return x;",
+            &[
+                "16777215",
+                "16777216",
+                "16777217",
+                "16777219",
+                "-16777217",
+                "2147483647",
+                "-2147483648",
+            ],
+        ),
+        (
+            "exact",
+            "double",
+            "int x",
+            "return x;",
+            &["16777217", "2147483647"],
+        ),
+        (
+            "via",
+            "double",
+            "int x",
+            "float y = x; return y;",
+            &["16777217", "-16777217"],
+        ),
+        (
+            "widenstore",
+            "double",
+            "int x",
+            "double y; float z; y = z = x; return y;",
+            &["16777217"],
+        ),
+        (
+            "mixed",
+            "double",
+            "int x",
+            "return x / 2f + 0.25;",
+            &["16777217", "3"],
+        ),
+        (
+            "mixedorder",
+            "double",
+            "int x",
+            "return x++ + 0.5 - x++;",
+            &["2", "2147483647"],
+        ),
+        (
+            "mixedcmp",
+            "int",
+            "int x, float y",
+            "return x == y ? 1 : 0;",
+            &["16777217, 16777216.0", "16777219, 16777216.0"],
+        ),
+        (
+            "widercmp",
+            "int",
+            "float x, double y",
+            "return x < y ? 1 : 0;",
+            &["16777216.0, 16777217.0"],
+        ),
+        (
+            "mixedrem",
+            "float",
+            "int x",
+            "return x % 2f;",
+            &["-7", "16777217"],
+        ),
         ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
         (
             "mul",
@@ -341,14 +412,18 @@ class Program {
         writeln!(classes, "{source}").unwrap();
         for args in inputs {
             let call = format!("{name}({args})");
-            let cs_args = if ty == "float" {
-                args.split(", ")
-                    .map(|arg| format!("(float)({arg})"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                args.to_string()
-            };
+            let cs_args = args
+                .split(", ")
+                .zip(parameters.split(", "))
+                .map(|(arg, param)| {
+                    if param.starts_with("float ") {
+                        format!("(float)({arg})")
+                    } else {
+                        arg.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             writeln!(
                 csharp,
                 r#"Console.WriteLine("{call} = " + Show(C{name}.{name}({cs_args})));"#
@@ -391,6 +466,7 @@ class Program {
 
     let mut invalid = String::from("class Program { static void Main() {} }\n");
     let examples = [
+        ("CS0266", "double x = 1.5; return x;"),
         ("CS0818", "var x; return 0;"),
         ("CS0819", "var x = 1, y = 2; return 0;"),
         ("CS0815", "var x = null; return 0;"),

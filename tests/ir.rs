@@ -469,3 +469,41 @@ fn inferred_local_ir_records_checked_types_and_mutability() {
     }
     assert!(method.parameters()[0].is_mutable());
 }
+
+#[test]
+fn widening_ir_preserves_intermediate_types() {
+    let method = analyze_method(
+        "public class C { public static double F(int x) {
+        float a = x; double b; b = a; return x + 1f;
+    } }",
+    )
+    .unwrap();
+    let Statement::Let(locals) = &method.body()[0] else {
+        panic!("expected local")
+    };
+    let init = locals[0].initializer().unwrap();
+    assert_eq!(init.ty(), PrimitiveType::F32);
+    assert!(matches!(init.kind(), ExprKind::Widen(x) if x.ty() == PrimitiveType::I32));
+    let Statement::Expression(assign) = &method.body()[2] else {
+        panic!("expected assignment")
+    };
+    let ExprKind::Assign(_, value) = assign.kind() else {
+        panic!("expected store")
+    };
+    assert_eq!(value.ty(), PrimitiveType::F64);
+    assert!(matches!(value.kind(), ExprKind::Widen(a) if a.ty() == PrimitiveType::F32));
+    let Statement::Return(result) = &method.body()[3] else {
+        panic!("expected return")
+    };
+    assert_eq!(result.ty(), PrimitiveType::F64);
+    let ExprKind::Widen(sum) = result.kind() else {
+        panic!("expected widened sum")
+    };
+    assert_eq!(sum.ty(), PrimitiveType::F32);
+    let ExprKind::Binary(BinaryOp::Add, left, right) = sum.kind() else {
+        panic!("expected sum")
+    };
+    assert_eq!(left.ty(), PrimitiveType::F32);
+    assert!(matches!(left.kind(), ExprKind::Widen(x) if x.ty() == PrimitiveType::I32));
+    assert!(matches!(right.kind(), ExprKind::Real(_)));
+}

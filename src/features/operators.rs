@@ -9,6 +9,7 @@ use crate::check::{
 };
 use crate::emit::emit_expr;
 use crate::features::literals::{check_integer, checked_integer_constant};
+use crate::features::types::coerce;
 use crate::features::variables::check_update;
 use crate::ir::{BinaryOp, Expr, ExprKind, UnaryOp};
 
@@ -68,7 +69,7 @@ pub(crate) fn check_binary<'src>(
             location(node)
         )
     })?;
-    let left = check_expression(left_node, source, scope, flow, needs_mut)?;
+    let mut left = check_expression(left_node, source, scope, flow, needs_mut)?;
     // `&&` evaluates the right operand only when the left is true, and `||`
     // only when the left is false. Other operators evaluate both.
     let right_flow = match operator {
@@ -76,7 +77,22 @@ pub(crate) fn check_binary<'src>(
         Or => left.when_false.clone(),
         _ => left.after(),
     };
-    let right = check_expression(right_node, source, scope, right_flow, needs_mut)?;
+    let mut right = check_expression(right_node, source, scope, right_flow, needs_mut)?;
+    // Promote only these operands, never the operations that produced them.
+    if left.expr.ty != right.expr.ty
+        && left.expr.ty.is_numeric()
+        && right.expr.ty.is_numeric()
+        && (operator.is_comparison()
+            || matches!(operator, Add | Subtract | Multiply | Divide | Remainder))
+    {
+        let common = if left.expr.ty == PrimitiveType::F64 || right.expr.ty == PrimitiveType::F64 {
+            PrimitiveType::F64
+        } else {
+            PrimitiveType::F32
+        };
+        left.expr = coerce(left.expr, common, left_node)?;
+        right.expr = coerce(right.expr, common, right_node)?;
+    }
     let ty = binary_type(operator, token, left.expr.ty, right.expr.ty, node)?;
 
     let (when_true, when_false) = match operator {
@@ -148,7 +164,7 @@ pub(crate) fn binary_type(
 
     if left != right {
         return Err(format!(
-            "cannot apply '{token}' to {} and {} at {}; implicit numeric conversions are not supported",
+            "cannot apply '{token}' to {} and {} at {}; implicit numeric conversions are not supported for this operator",
             left.csharp(),
             right.csharp(),
             location(node)
@@ -432,7 +448,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "arithmetic and comparison operators",
-        "`+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` on matching supported primitive types. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust.",
+        "`+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` promote numeric operands to the wider type before each operation. Equality also supports two booleans. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust.",
         &[],
         &[accept(
             "public class Box { public static bool Check(int a, int b) { return a + 1 > b - 1 && a * 1 >= b / 1 && a < b && a <= b && a == b && a != b; } }",
@@ -457,13 +473,13 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "remainder",
-        "`%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.",
+        "`%` promotes numeric operands to the wider type. A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.",
         &[],
         &[
             accept("public class Box { public static int Rem(int x, int y) { return x % y; } }"),
             accept("public class Box { public static float Rem(float x) { return x % 2f; } }"),
             accept("public class Box { public static double Rem(double x) { return x % 2.0; } }"),
-            reject("public class Box { public static float Rem(int x) { return x % 2f; } }"),
+            accept("public class Box { public static float Rem(int x) { return x % 2f; } }"),
             invalid("public class Box { public static int Rem() { return 1 % 0; } }"),
         ],
     ),

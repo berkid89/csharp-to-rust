@@ -76,7 +76,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with the standard gates, generated Rust execution, typed IR, CLI and Roslyn comparisons. Inference requires a single initialized scalar. A class named `var` shadows the contextual keyword.
   - Support `var` with exactly one initializer of an existing supported type, using checked expression type. Reject missing initializer, multiple declarators, null/unsupported inference and malformed syntax.
   - Acceptance: all four supported scalar types, mutation and invalid shapes tested; existing explicit local rules unchanged.
-- [ ] **CS2RS-011 · P1 · M · Ready — Support safe implicit numeric widening**
+- [x] **CS2RS-011 · P1 · M · Done — Support safe implicit numeric widening**
+  - Verified on `codex/cs2rs-001` with 61 standard tests, 5 doctests, the Roslyn suite, CLI output execution and formatting, lint and generated docs checks. Exhaustive matches need `ExprKind::Widen`. Compound assignments and conditional arms still require matching types.
   - Implement typed conversion IR/coercion at return, local initialization, assignment and mixed numeric binary operators for `int → float/double` and `float → double`. Keep narrowing, bool conversions, `decimal` and checked/unchecked contexts explicitly out of scope.
   - Acceptance: operator promotion and assignment examples agree with C#; rounding around `2^24`, mixed comparisons and rejected narrowing tested. Validate existing typed IR consumers; document new conversion node.
 - [ ] **CS2RS-012 · P1 · M · Depends: 011 — Support conservative explicit numeric casts**
