@@ -28,7 +28,7 @@ pub(crate) mod variables;
 /// Whether a sample is supported, unsupported, or invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expect {
-    /// [`crate::transpile`] returns the Rust source.
+    /// [`crate::analyze_program`] succeeds and [`crate::emit_program`] returns Rust.
     Transpile,
     /// Valid feature usage outside the supported subset; transpilation fails.
     Reject,

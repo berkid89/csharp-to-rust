@@ -319,3 +319,30 @@ pub fn transpile_method(source: &str) -> Result<TranspiledMethod, Error> {
         rust_source,
     })
 }
+
+/// Check one class containing one or more distinct public static methods.
+/// Overloads and calls are unsupported. See [`analyze_method`] for single-method input.
+///
+/// ```
+/// use csharp_to_rust::{analyze_program, emit_program};
+/// let program = analyze_program("class C { public static int A() => 1; public static void B() {} }")?;
+/// assert_eq!(program.class_name(), "C");
+/// assert_eq!(program.methods().len(), 2);
+/// assert!(emit_program(&program).contains("pub fn b()"));
+/// # Ok::<(), csharp_to_rust::Error>(())
+/// ```
+pub fn analyze_program(source: &str) -> Result<ir::Program, Error> {
+    check::check_program(source)
+}
+
+/// Emit free functions in source order. Name collisions are resolved during analysis.
+pub fn emit_program(program: &ir::Program) -> String {
+    let mut rust = String::new();
+    for method in program.methods() {
+        if !rust.is_empty() {
+            rust.push('\n');
+        }
+        rust.push_str(&emit_rust(method));
+    }
+    rust
+}

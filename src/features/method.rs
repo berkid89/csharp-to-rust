@@ -12,7 +12,7 @@ use crate::check::{
 use crate::features::attributes::method_attributes;
 use crate::features::names::rust_name;
 use crate::features::types::{coerce, map_type};
-use crate::ir::{Method, Parameter, Statement};
+use crate::ir::{Method, Parameter, Program, Statement};
 
 pub(crate) fn single_class(root: Node) -> Result<Node, Error> {
     let mut classes = Vec::new();
@@ -101,11 +101,16 @@ pub(crate) fn reject_extra_class_syntax(class: Node) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
+fn declarations(class: Node, single: bool) -> Result<Vec<Node>, Error> {
     let body = class.child_by_field_name("body").ok_or_else(|| {
         "expected one public static method, but the class has no body".to_string()
     })?;
 
+    let limit = if single {
+        "only one method is supported"
+    } else {
+        "only methods are supported"
+    };
     let mut methods = Vec::new();
     for member in significant_children(body) {
         match member.kind() {
@@ -114,7 +119,7 @@ pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
                 return Err(Error::unsupported(
                     member,
                     format!(
-                        "unsupported member '{other}' at {}; only one method is supported",
+                        "unsupported member '{other}' at {}; {limit}",
                         location(member)
                     ),
                 ));
@@ -122,6 +127,11 @@ pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
         }
     }
 
+    Ok(methods)
+}
+
+pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
+    let methods = declarations(class, true)?;
     match methods.as_slice() {
         [method] => Ok(*method),
         _ => Err(format!("expected exactly one method, found {}", methods.len()).into()),
@@ -129,6 +139,87 @@ pub(crate) fn single_method(class: Node) -> Result<Node, Error> {
 }
 
 pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, Error> {
+    check_body(signature(method, source)?, source)
+}
+
+pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error> {
+    let class_name = node_text(
+        class
+            .child_by_field_name("name")
+            .ok_or_else(|| "missing class name".to_string())?,
+        source,
+    );
+    let nodes = declarations(class, false)?;
+    if nodes.is_empty() {
+        return Err("expected at least one public static method"
+            .to_string()
+            .into());
+    }
+    let mut names = HashSet::new();
+    let mut used = HashSet::new();
+    let mut signatures = Vec::new();
+    for node in nodes {
+        let mut modifiers = HashSet::new();
+        for modifier in significant_children(node)
+            .into_iter()
+            .filter(|n| n.kind() == "modifier")
+        {
+            if !modifiers.insert(node_text(modifier, source)) {
+                return Err(Error::unsupported(
+                    modifier,
+                    format!("duplicate modifier at {}", location(modifier)),
+                ));
+            }
+        }
+        let mut sig = signature(node, source)?;
+        if sig.csharp_name == class_name.trim_start_matches('@') {
+            return Err(Error::unsupported(
+                node,
+                format!("method cannot have its class name at {}", location(node)),
+            ));
+        }
+        if !names.insert(sig.csharp_name.clone()) {
+            return Err(Error::unsupported(
+                node,
+                format!(
+                    "duplicate or overloaded method '{}' at {}",
+                    sig.csharp_name,
+                    location(node)
+                ),
+            ));
+        }
+        let base = sig.rust_name.clone();
+        let mut suffix = 2;
+        while !used.insert(sig.rust_name.clone()) {
+            sig.rust_name = format!("{base}_{suffix}");
+            suffix += 1;
+        }
+        signatures.push(sig);
+    }
+    let methods = signatures
+        .into_iter()
+        .map(|sig| check_body(sig, source))
+        .collect::<Result<_, _>>()?;
+    Ok(Program {
+        class_name: class_name.to_owned(),
+        methods,
+    })
+}
+
+struct Signature<'tree, 'src> {
+    csharp_name: String,
+    rust_name: String,
+    parameters: Vec<Parameter>,
+    attributes: Vec<String>,
+    return_type: PrimitiveType,
+    scope: Scope<'src>,
+    body: Node<'tree>,
+}
+
+fn signature<'tree, 'src>(
+    method: Node<'tree>,
+    source: &'src str,
+) -> Result<Signature<'tree, 'src>, Error> {
     require_public_static(method, source)?;
     reject_method_extras(method)?;
 
@@ -150,8 +241,29 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, Error> 
     .to_string();
     let rust_name = rust_name(&csharp_name, "method")?;
     let mut scope = Scope::new();
-    let mut parameters = parameters(method, source, &mut scope)?;
+    let parameters = parameters(method, source, &mut scope)?;
     let body = method_body(method)?;
+    Ok(Signature {
+        csharp_name,
+        rust_name,
+        parameters,
+        attributes,
+        return_type,
+        scope,
+        body,
+    })
+}
+
+fn check_body<'src>(sig: Signature<'_, 'src>, source: &'src str) -> Result<Method, Error> {
+    let Signature {
+        csharp_name,
+        rust_name,
+        mut parameters,
+        attributes,
+        return_type,
+        mut scope,
+        body,
+    } = sig;
     let mut needs_mut = HashSet::new();
     let mut flow = Flow::with_parameters(&scope);
     let statements = if body.kind() == "arrow_expression_clause" {
@@ -435,11 +547,16 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "multiple methods",
-        "A class must contain exactly one method.",
+        "The program API emits distinct public static methods in source order. Rust name collisions receive numeric suffixes starting at _2. Overloads and calls are refused. The CLI and single-method APIs require exactly one method.",
         &[],
-        &[reject(
-            "public class Box { public static int A(int value) { return value; } public static int B(int value) { return value; } }",
-        )],
+        &[
+            reject(
+                "public class Box { public static int A(int x) => x; public static bool A(bool x) => x; }",
+            ),
+            accept(
+                "public class Box { public static int A(int value) { return value; } public static int B(int value) { return value; } }",
+            ),
+        ],
     ),
     row(
         "namespaces",

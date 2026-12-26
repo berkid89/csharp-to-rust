@@ -104,7 +104,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-017 · P2 · M · Ready — Structured diagnostics with source ranges**
   - Add additive diagnostic data to `Error` (category, optional source span, feature identifier) without parsing existing human messages or breaking `Display`/`message`. Start with syntax errors, unsupported nodes and type errors; clearly document byte versus character columns.
   - Acceptance: stable categories and spans, CLI user-facing errors and nonzero status; legacy display API still works. Add tests for multiline and UTF-8 inputs; no full parser rewrite.
-- [ ] **CS2RS-018 · P2 · M · Depends: 016 — Analyze multiple static methods**
+- [x] **CS2RS-018 · P2 · M · Depends: 016 — Analyze multiple static methods**
   - Introduce an additive checked class/program IR and `analyze_program`/`emit_program` style API, preserving single-method entry points. First accept multiple distinct public static scalar methods without calls, collect signatures and deterministic Rust names; reject overloads and unsupported class members initially.
   - Acceptance: two+ emitted functions compile, source order/name collision behavior documented, metadata preserved, invalid signatures and existing single-method contract tested.
 - [ ] **CS2RS-019 · P2 · M · Depends: 018, 011 — Support same-class static method calls**

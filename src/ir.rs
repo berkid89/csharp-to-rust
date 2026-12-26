@@ -1,6 +1,6 @@
-//! Read-only intermediate representation of a type-checked C# method.
+//! Read-only intermediate representation of checked C# methods and programs.
 //!
-//! [`crate::analyze_method`] is the only way to obtain these values. Callers
+//! Use [`crate::analyze_method`] or [`crate::analyze_program`]. Callers
 //! can inspect them and pass them to [`crate::emit_rust`], but cannot build or
 //! modify a method that skipped semantic checking.
 //!
@@ -12,9 +12,33 @@
 
 use super::PrimitiveType;
 
+/// One checked class. Only [`crate::analyze_program`] constructs programs.
+///
+/// ```compile_fail
+/// use csharp_to_rust::ir::Program;
+/// let unchecked = Program { class_name: String::new(), methods: vec![] };
+/// ```
+#[derive(Debug)]
+pub struct Program {
+    pub(crate) class_name: String,
+    pub(crate) methods: Vec<Method>,
+}
+
+impl Program {
+    /// The original C# class name.
+    pub fn class_name(&self) -> &str {
+        &self.class_name
+    }
+
+    /// Checked methods in declaration order, with unique Rust function names.
+    pub fn methods(&self) -> &[Method] {
+        &self.methods
+    }
+}
+
 /// A validated C# method.
 ///
-/// Produced only by [`crate::analyze_method`]. Fields are private so a caller
+/// Produced by [`crate::analyze_method`] or [`crate::analyze_program`]. Fields are private so a caller
 /// cannot assemble a method that bypassed checking and then emit it.
 #[derive(Debug)]
 pub struct Method {

@@ -2,7 +2,7 @@
 
 Translate a small subset of C# into equivalent Rust.
 
-csharp-to-rust is a library other Rust programs can call, and a `cs2rs` command-line tool. It reads one public static method and emits a Rust function that preserves the behavior of that subset.
+csharp-to-rust is a library other Rust programs can call, and a `cs2rs` command-line tool. The library can translate one class of independent public static methods. The CLI translates a single method.
 
 ## Build status
 
@@ -52,6 +52,27 @@ The same program is [`examples/transpile.rs`](examples/transpile.rs):
 ```bash
 cargo run --example transpile
 ```
+
+## Translate several methods
+
+```rust
+use csharp_to_rust::{analyze_program, emit_program};
+
+fn main() -> Result<(), csharp_to_rust::Error> {
+    let program = analyze_program("class C {
+        public static int Next(int x) => x + 1;
+        public static bool Positive(int x) => x > 0;
+    }")?;
+    assert_eq!(program.class_name(), "C");
+    assert_eq!(program.methods()[1].rust_name(), "positive");
+    print!("{}", emit_program(&program));
+    Ok(())
+}
+```
+
+`analyze_program` checks all signatures before checking bodies. The read-only `ir::Program` retains method metadata and declaration order. `emit_program` writes free functions in that order. Distinct C# names are case-sensitive. When two normalize to the same Rust name, the first keeps it and later methods take the first unused suffix starting at `_2`. For example, `GetID`, `GetId_2` and `GetId` become `get_id`, `get_id_2` and `get_id_3`.
+
+Use one class containing only public static methods with supported scalar parameters and scalar or void results. Overloads, calls between methods, external calls, namespaces and other members remain unsupported. The CLI, `analyze_method`, `transpile` and `transpile_method` still require exactly one method.
 
 ## Structured diagnostics
 
@@ -169,7 +190,7 @@ cargo run --bin cs2rs -- examples/add.cs > add.rs
 
 See the generated [feature-support reference](docs/features.md) for the tracked inventory, its limitations, and C# examples with their generated Rust.
 
-One `public static` method inside a class. The class is only a C# wrapper and is not emitted. Anything outside that reference produces an error.
+One class with one or more distinct `public static` methods via the program API. The class is only a C# wrapper and is not emitted. Anything outside that reference produces an error.
 
 ## Development status and roadmap
 

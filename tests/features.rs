@@ -44,7 +44,8 @@ fn feature_inventory_matches_each_sample() {
             );
         }
         for sample in feature.samples {
-            let result = csharp_to_rust::transpile(sample.source);
+            let result = csharp_to_rust::analyze_program(sample.source)
+                .map(|program| csharp_to_rust::emit_program(&program));
             match sample.expect {
                 Expect::Transpile => assert!(
                     result.is_ok(),

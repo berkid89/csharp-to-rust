@@ -7,7 +7,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::features::control_flow::{check_conditional, check_for, check_if, check_loop};
 use crate::features::literals::{check_integer, check_real};
-use crate::features::method::{check_method, single_class, single_method};
+use crate::features::method::{check_method, check_methods, single_class, single_method};
 use crate::features::names::rust_name;
 use crate::features::operators::{check_binary, check_postfix, check_prefix};
 use crate::features::types::{coerce, map_type, numeric_cast};
@@ -30,6 +30,18 @@ impl PrimitiveType {
 }
 
 pub(super) fn check(source: &str) -> Result<Method, Error> {
+    let tree = parse(source)?;
+    let class = single_class(tree.root_node())?;
+    let method = single_method(class)?;
+    check_method(method, source)
+}
+
+pub(super) fn check_program(source: &str) -> Result<crate::ir::Program, Error> {
+    let tree = parse(source)?;
+    check_methods(single_class(tree.root_node())?, source)
+}
+
+fn parse(source: &str) -> Result<tree_sitter::Tree, Error> {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_c_sharp::LANGUAGE.into())
@@ -43,9 +55,7 @@ pub(super) fn check(source: &str) -> Result<Method, Error> {
         return Err(syntax_error(root, source));
     }
 
-    let class = single_class(root)?;
-    let method = single_method(class)?;
-    check_method(method, source)
+    Ok(tree)
 }
 
 pub(crate) struct Binding<'src> {
