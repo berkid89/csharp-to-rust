@@ -1,8 +1,8 @@
 use crate::Error;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::PrimitiveType;
-use super::ir::{Expr, ExprKind, Method, Statement};
+use super::ir::{ArrayParameter, Expr, ExprKind, Method, ParameterKind, Statement};
 use tree_sitter::{Node, Parser};
 
 use crate::features::calls::{Calls, check_call};
@@ -78,7 +78,15 @@ pub(crate) struct LoopJumps<'src> {
     pub(crate) continues: Option<Flow<'src>>,
 }
 
+/// Read-only receivers are method parameters, never writable scalar bindings.
+pub(crate) struct ArrayBinding {
+    pub(crate) ordinal: usize,
+    pub(crate) element: PrimitiveType,
+    rust_name: String,
+}
+
 pub(crate) struct Scope<'src> {
+    arrays: HashMap<&'src str, ArrayBinding>,
     pub(crate) calls: Calls,
     pub(crate) loops: Vec<LoopJumps<'src>>,
     frames: Vec<Frame<'src>>,
@@ -87,17 +95,67 @@ pub(crate) struct Scope<'src> {
 impl<'src> Scope<'src> {
     pub(crate) fn new() -> Self {
         Self {
+            arrays: HashMap::new(),
             frames: vec![Frame::default()],
             loops: Vec::new(),
             calls: Calls::default(),
         }
     }
 
-    /// Import already resolved scalar names, including suffixes reserved by slice parameters.
-    pub(crate) fn from_bindings(bindings: Vec<Binding<'src>>) -> Self {
-        let mut scope = Self::new();
-        scope.frames[0].bindings = bindings;
-        scope
+    pub(crate) fn array(&self, name: &str) -> Option<&ArrayBinding> {
+        self.arrays.get(name)
+    }
+
+    fn unique_name(&self, base: String) -> String {
+        crate::features::names::unique_name(base, |candidate| {
+            self.arrays.values().any(|a| a.rust_name == candidate)
+                || self
+                    .frames
+                    .iter()
+                    .flat_map(|f| &f.bindings)
+                    .any(|b| b.rust_name == candidate)
+        })
+    }
+
+    /// Preserve parameter diagnostic order: duplicate name, Rust spelling, then type.
+    pub(crate) fn register_parameter(
+        &mut self,
+        name: &'src str,
+        node: Node,
+        ordinal: usize,
+        check_kind: impl FnOnce() -> Result<ParameterKind, Error>,
+    ) -> Result<ArrayParameter, Error> {
+        if self.lookup(name).is_some() || self.array(name).is_some() {
+            return Err(Error::unsupported(
+                node,
+                format!("duplicate parameter at {}", location(node)),
+            ));
+        }
+        let resolved = self.unique_name(rust_name(name, "parameter")?);
+        let kind = check_kind()?;
+        match kind {
+            ParameterKind::Scalar(ty) => self.frames[0].bindings.push(Binding {
+                csharp_name: name,
+                rust_name: resolved.clone(),
+                ty,
+            }),
+            ParameterKind::ReadOnlyArray(element) => {
+                self.arrays.insert(
+                    name,
+                    ArrayBinding {
+                        ordinal,
+                        element,
+                        rust_name: resolved.clone(),
+                    },
+                );
+            }
+        }
+        Ok(ArrayParameter {
+            csharp_name: name.to_owned(),
+            rust_name: resolved,
+            kind,
+            mutable: false,
+        })
     }
 
     // A later local in an enclosing scope would hide an earlier bare call.
@@ -125,6 +183,7 @@ impl<'src> Scope<'src> {
         let frame = self.frames.last().expect("scope has a frame");
         if frame.called.borrow().contains(csharp_name)
             || self.lookup(csharp_name).is_some()
+            || self.array(csharp_name).is_some()
             || frame.nested_declarations.contains(csharp_name)
         {
             return Err(format!(
@@ -134,13 +193,7 @@ impl<'src> Scope<'src> {
             .into());
         }
 
-        let base = rust_name(csharp_name, role)?;
-        let rust_name = crate::features::names::unique_name(base, |candidate| {
-            self.frames
-                .iter()
-                .flat_map(|f| &f.bindings)
-                .any(|b| b.rust_name == candidate)
-        });
+        let rust_name = self.unique_name(rust_name(csharp_name, role)?);
         self.frames
             .last_mut()
             .expect("scope has a frame")

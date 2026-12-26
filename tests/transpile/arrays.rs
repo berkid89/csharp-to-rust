@@ -250,3 +250,68 @@ fn array_index_order_bounds_and_types() {
         super::check_rust_with_overflow("array_index", &rust, Some(checks), overflow);
     }
 }
+
+#[test]
+fn array_header_preserves_output_and_scalar_diagnostics() {
+    use csharp_to_rust::{
+        Parameter, TranspiledMethod, analyze_method, analyze_program, transpile, transpile_method,
+    };
+    let source = "class C { [Kernel] public static int At(int Data, int[] data) => data[Data]; }";
+    let method = analyze_array_method(source).unwrap();
+    assert_eq!(method.attributes(), ["Kernel"]);
+    assert_eq!(method.parameters()[1].rust_name(), "data_2");
+    assert_eq!(
+        emit_array_method(&method),
+        r#"pub fn at(data: i32, data_2: &[i32]) -> i32 {
+    let _ = data;
+    let _ = i32::try_from(data_2.len()).expect("array length exceeds Int32");
+    let index: i32 = data;
+    data_2[usize::try_from(index).expect("negative or unrepresentable array index")]
+}
+"#
+    );
+    let column = source.find("int[]").unwrap() + 1;
+    for err in [
+        analyze_method(source).unwrap_err(),
+        analyze_program(source).unwrap_err(),
+        transpile(source).unwrap_err(),
+        transpile_method(source).unwrap_err(),
+    ] {
+        assert_eq!(
+            err.message(),
+            format!("arrays are not supported at line 1, column {column}")
+        );
+        assert_eq!(err.feature_id(), Some("array_type"));
+    }
+    let duplicate = "class C {public static int F(int[] a, string a)=>a.Length;}";
+    assert_eq!(
+        analyze_array_method(duplicate).unwrap_err().message(),
+        format!(
+            "duplicate parameter at line 1, column {}",
+            duplicate.find("a)").unwrap() + 1
+        )
+    );
+    let id = transpile_method("class C {public static int Id(int x)=>x;}").unwrap();
+    assert_eq!(
+        id,
+        TranspiledMethod {
+            csharp_name: "Id".into(),
+            rust_name: "id".into(),
+            parameters: vec![Parameter {
+                name: "x".into(),
+                primitive_type: PrimitiveType::I32
+            }],
+            return_type: PrimitiveType::I32,
+            attributes: vec![],
+            rust_source: "pub fn id(x: i32) -> i32 {\n    x\n}\n".into()
+        }
+    );
+    for body in [
+        "return a.Length + 1;",
+        "int n=a.Length; return n;",
+        "return a[a.Length-1];",
+    ] {
+        let input = format!("class C {{ public static int F(int[] a) {{ {body} }} }}");
+        assert!(analyze_array_method(&input).is_err());
+    }
+}

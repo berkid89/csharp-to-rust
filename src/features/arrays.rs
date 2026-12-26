@@ -1,4 +1,4 @@
-use crate::check::{Binding, Flow, Scope, check_expression};
+use crate::check::{Flow, Scope, check_expression};
 use std::collections::HashSet;
 use std::fmt::Write;
 use tree_sitter::Node;
@@ -81,13 +81,10 @@ fn check_return<'src>(
     if receiver.kind() != "identifier" {
         return Err(bad(*receiver));
     }
-    let parameter = parameters
-        .iter()
-        .position(|p| {
-            p.csharp_name == node_text(*receiver, source)
-                && matches!(p.kind, ParameterKind::ReadOnlyArray(_))
-        })
+    let array = scope
+        .array(node_text(*receiver, source))
         .ok_or_else(|| bad(*receiver))?;
+    let parameter = array.ordinal;
     let mut cursor = expr.walk();
     if expr.kind() == "member_access_expression"
         && member.kind() == "identifier"
@@ -107,10 +104,7 @@ fn check_return<'src>(
         return Err(bad(arg));
     }
     let value = only(arg)?;
-    let ParameterKind::ReadOnlyArray(element) = parameters[parameter].kind else {
-        unreachable!()
-    };
-    expect_type(element, result, expr)?;
+    expect_type(array.element, result, expr)?;
     let mut writes = HashSet::new();
     let index = check_expression(
         value,
@@ -127,9 +121,21 @@ fn check_return<'src>(
     Ok(ArrayBody::Index { parameter, index })
 }
 
-pub(crate) fn check(source: &str) -> Result<ArrayMethod, Error> {
-    let tree = crate::check::parse(source)?;
-    let class = single_class(tree.root_node())?;
+pub(crate) struct Header<'tree, 'src> {
+    pub(crate) csharp_name: &'src str,
+    pub(crate) rust_name: String,
+    pub(crate) attributes: Vec<String>,
+    pub(crate) parameters: Vec<ArrayParameter>,
+    pub(crate) result: PrimitiveType,
+    pub(crate) scope: Scope<'src>,
+    pub(crate) body: Node<'tree>,
+}
+
+pub(crate) fn header<'tree, 'src>(
+    root: Node<'tree>,
+    source: &'src str,
+) -> Result<Header<'tree, 'src>, Error> {
+    let class = single_class(root)?;
     let method = single_method(class)?;
     reject_duplicate_modifiers(method, source)?;
     require_public_static(method, source)?;
@@ -139,7 +145,7 @@ pub(crate) fn check(source: &str) -> Result<ArrayMethod, Error> {
         .child_by_field_name("returns")
         .ok_or_else(|| "missing result".to_string())?;
     let result = map_type(returns, source)?;
-    let mut bindings = Vec::new();
+    let mut scope = Scope::new();
     let name = method
         .child_by_field_name("name")
         .ok_or_else(|| "missing name".to_string())?;
@@ -165,37 +171,32 @@ pub(crate) fn check(source: &str) -> Result<ArrayMethod, Error> {
             ));
         }
         let original = node_text(name, source);
-        if parameters.iter().any(|p| p.csharp_name == original) {
-            return Err(Error::unsupported(
-                name,
-                format!("duplicate parameter at {}", location(name)),
-            ));
-        }
-        let resolved = unique_name(rust_name(original, "parameter")?, |candidate| {
-            parameters.iter().any(|p| p.rust_name == candidate)
-        });
-        let kind = kind(ty, source)?;
-        if let ParameterKind::Scalar(ty) = kind {
-            bindings.push(Binding {
-                csharp_name: original,
-                rust_name: resolved.clone(),
-                ty,
-            });
-        }
-        parameters.push(ArrayParameter {
-            mutable: false,
-            csharp_name: original.to_owned(),
-            rust_name: resolved,
-            kind,
-        });
+        parameters
+            .push(scope.register_parameter(original, name, parameters.len(), || kind(ty, source))?);
     }
-    let body = check_return(
-        method_body(method)?,
-        source,
-        &mut parameters,
-        &Scope::from_bindings(bindings),
+    Ok(Header {
+        csharp_name,
+        rust_name: method_name,
+        attributes,
+        parameters,
         result,
-    )?;
+        scope,
+        body: method_body(method)?,
+    })
+}
+
+pub(crate) fn check(source: &str) -> Result<ArrayMethod, Error> {
+    let tree = crate::check::parse(source)?;
+    let Header {
+        csharp_name,
+        rust_name: method_name,
+        attributes,
+        mut parameters,
+        result,
+        scope,
+        body,
+    } = header(tree.root_node(), source)?;
+    let body = check_return(body, source, &mut parameters, &scope, result)?;
     Ok(ArrayMethod {
         result,
         csharp_name: csharp_name.to_owned(),
@@ -264,4 +265,66 @@ pub(crate) fn emit(method: &ArrayMethod) -> String {
     }
     out.push_str("}\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_keeps_receivers_out_of_scalar_flow() {
+        let source =
+            "class C { public static int Size(bool[] Data, double[] data) => data.Length; }";
+        let tree = crate::check::parse(source).unwrap();
+        let h = header(tree.root_node(), source).unwrap();
+        let flow = Flow::with_parameters(&h.scope);
+        assert!(flow.assigned.is_empty() && flow.maybe.is_empty());
+        assert!(h.scope.lookup("Data").is_none());
+        assert!(h.scope.lookup("data").is_none());
+        let receiver = h.scope.array("data").unwrap();
+        assert_eq!(receiver.ordinal, 1);
+        assert_eq!(receiver.element, PrimitiveType::F64);
+        assert_eq!(h.parameters[receiver.ordinal].rust_name(), "data_2");
+        assert_eq!(h.scope.array("Data").unwrap().element, PrimitiveType::Bool);
+        assert!(h.scope.array("DATA").is_none());
+    }
+
+    #[test]
+    fn nested_locals_respect_both_parameter_kinds() {
+        let source =
+            "class C { public static int At(int[] Data, int data, int[] data_2) => Data[data]; }";
+        let tree = crate::check::parse(source).unwrap();
+        let Header {
+            mut scope,
+            body,
+            parameters,
+            ..
+        } = header(tree.root_node(), source).unwrap();
+        let mut flow = Flow::with_parameters(&scope);
+        assert_eq!(flow.assigned, HashSet::from(["data"]));
+        assert_eq!(parameters[2].rust_name(), "data_2_2");
+        let declare = |scope: &mut Scope<'_>, name: &'static str| {
+            scope.declare(name, PrimitiveType::I32, "local", body)
+        };
+        for _ in 0..2 {
+            scope.in_block(&mut flow, |scope, flow| {
+                assert_eq!(declare(scope, "DATA").unwrap(), "data_3");
+                scope.in_block(flow, |scope, _| {
+                    for name in ["Data", "data", "data_2"] {
+                        assert!(
+                            declare(scope, name)
+                                .unwrap_err()
+                                .message()
+                                .contains("already declared")
+                        );
+                    }
+                    assert_eq!(scope.array("data_2").unwrap().ordinal, 2);
+                    assert_eq!(scope.lookup("data").unwrap().rust_name, "data_2");
+                    assert_eq!(declare(scope, "Data_2").unwrap(), "data_2_3");
+                });
+            });
+            assert!(scope.lookup("DATA").is_none());
+            assert_eq!(scope.array("Data").unwrap().ordinal, 0);
+        }
+    }
 }
