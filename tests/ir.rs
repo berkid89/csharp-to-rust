@@ -615,3 +615,26 @@ fn loop_jumps_lower_update_only_before_continue() {
         [Statement::Expression(_), Statement::Continue]
     ));
 }
+
+#[test]
+fn void_preserves_method_api_and_distinguishes_bare_returns() {
+    let source =
+        "public class C { [Kernel] public static void Run(int n) { if(n==0) return; n++; } }";
+    let method = analyze_method(source).unwrap();
+    let ty: PrimitiveType = method.return_type();
+    assert_eq!(ty, PrimitiveType::Unit);
+    let meta = transpile_method(source).unwrap();
+    assert_eq!(meta.return_type, ty);
+    assert_eq!(meta.attributes, ["Kernel"]);
+    assert_eq!(meta.parameters[0].primitive_type, PrimitiveType::I32);
+    let [
+        Statement::If { consequence, .. },
+        Statement::Expression(expr),
+    ] = method.body()
+    else {
+        panic!()
+    };
+    assert!(matches!(consequence.as_ref(), Statement::ReturnVoid));
+    assert_eq!(expr.ty(), PrimitiveType::I32);
+    assert_eq!(emit_rust(&method), transpile(source).unwrap());
+}

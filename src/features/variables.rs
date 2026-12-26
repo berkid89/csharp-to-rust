@@ -438,11 +438,13 @@ fn emit_adjust(target: &str, source: &str, ty: PrimitiveType, decrement: bool, o
             let one = match ty {
                 PrimitiveType::F32 => "1.0f32",
                 PrimitiveType::F64 => "1.0f64",
-                PrimitiveType::I32 | PrimitiveType::Bool => unreachable!("numeric update"),
+                PrimitiveType::I32 | PrimitiveType::Bool | PrimitiveType::Unit => {
+                    unreachable!("numeric update")
+                }
             };
             write!(out, "{target} = {source} {op} {one}").unwrap();
         }
-        PrimitiveType::Bool => unreachable!("bool has no increment"),
+        PrimitiveType::Bool | PrimitiveType::Unit => unreachable!("non-numeric increment"),
     }
 }
 

@@ -5,8 +5,8 @@ use tree_sitter::Node;
 
 use crate::PrimitiveType;
 use crate::check::{
-    Flow, Scope, check_expression, check_statements, location, node_text, only_significant_child,
-    significant_children,
+    Flow, Scope, check_effect, check_expression, check_statements, location, node_text,
+    only_significant_child, significant_children,
 };
 use crate::features::attributes::method_attributes;
 use crate::features::names::rust_name;
@@ -120,12 +120,14 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
     reject_method_extras(method)?;
 
     let attributes = method_attributes(method, source)?;
-    let return_type = map_type(
-        method
-            .child_by_field_name("returns")
-            .ok_or_else(|| "method is missing a return type".to_string())?,
-        source,
-    )?;
+    let returns = method
+        .child_by_field_name("returns")
+        .ok_or_else(|| "method is missing a return type".to_string())?;
+    let return_type = if node_text(returns, source) == "void" {
+        PrimitiveType::Unit
+    } else {
+        map_type(returns, source)?
+    };
     let csharp_name = node_text(
         method
             .child_by_field_name("name")
@@ -150,7 +152,7 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
             &mut flow,
             &mut needs_mut,
         )?;
-        if !statements.iter().any(Statement::always_returns) {
+        if return_type != PrimitiveType::Unit && !statements.iter().any(Statement::always_returns) {
             return Err(format!(
                 "method does not return a value on every path at {}",
                 location(body)
@@ -327,19 +329,6 @@ pub(crate) fn parameter<'src>(
     })
 }
 
-pub(crate) fn return_value(statement: Node) -> Result<Node, String> {
-    let mut cursor = statement.walk();
-    statement
-        .named_children(&mut cursor)
-        .find(|child| !child.is_extra())
-        .ok_or_else(|| {
-            format!(
-                "return statement must include an expression at {}",
-                location(statement)
-            )
-        })
-}
-
 pub(crate) fn check_expression_body<'src>(
     body: Node,
     source: &'src str,
@@ -348,6 +337,15 @@ pub(crate) fn check_expression_body<'src>(
     return_type: PrimitiveType,
 ) -> Result<Vec<Statement>, String> {
     let expression = only_significant_child(body)?;
+    if return_type == PrimitiveType::Unit {
+        return Ok(vec![check_effect(
+            expression,
+            source,
+            scope,
+            &mut Flow::with_parameters(scope),
+            needs_mut,
+        )?]);
+    }
     let checked = check_expression(
         expression,
         source,

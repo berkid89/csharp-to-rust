@@ -282,6 +282,7 @@ fn insert_continue_updates(stmt: &mut Statement, update: &Expr) {
         }
         Statement::While { .. }
         | Statement::Break
+        | Statement::ReturnVoid
         | Statement::Return(_)
         | Statement::Expression(_)
         | Statement::Let(_) => {}

@@ -140,6 +140,8 @@ pub enum Statement {
     Continue,
     /// `return` with a type-checked expression.
     Return(Expr),
+    /// A bare return from a void method.
+    ReturnVoid,
     /// Local declarations. Each name is the resolved Rust name.
     Let(Vec<Local>),
     /// An assignment or increment evaluated for its side effects.
@@ -167,7 +169,7 @@ pub enum Statement {
 impl Statement {
     pub(crate) fn always_returns(&self) -> bool {
         match self {
-            Self::Return(_) => true,
+            Self::Return(_) | Self::ReturnVoid => true,
             Self::Block(statements) => statements.iter().any(Self::always_returns),
             Self::If {
                 consequence,
@@ -234,7 +236,7 @@ impl Expr {
             PrimitiveType::I32 => self.constant_integer().map(f64::from),
             PrimitiveType::F32 => self.constant_real::<f32>(|n| n as f32).map(f64::from),
             PrimitiveType::F64 => self.constant_real::<f64>(|n| n),
-            PrimitiveType::Bool => None,
+            PrimitiveType::Bool | PrimitiveType::Unit => None,
         }
     }
 

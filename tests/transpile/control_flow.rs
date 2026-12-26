@@ -318,3 +318,43 @@ fn loop_jumps_preserve_update_order_and_assignment() {
     "#,
     );
 }
+
+#[test]
+fn void_returns_and_effects() {
+    let mut rust = String::new();
+    for method in [
+        "void Empty() {}",
+        "void Bare() { return /* done */; }",
+        "void Steps(int n) { int x=n++; if(x==0) { for(int i=0;i<n;i++){ if(i==0) return; } } x+=1/x; while(n>1){ n--; if(n==x) return; } }",
+        "void Change(int n) => n /= n;",
+        "void Effects(int n) { int x=0; x+=++n; n/=x; if(n==1) return; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap());
+    }
+    super::assert_runs(
+        "void_methods",
+        &rust,
+        r#"
+        let _: ()=empty();
+        bare();
+        steps(0); steps(1); steps(3);
+        effects(0); change(1);
+        assert!(std::panic::catch_unwind(|| change(0)).is_err());
+    "#,
+    );
+    for method in [
+        "void F() { if(true) return 1; }",
+        "int F() { return; }",
+        "void F(void x) {}",
+        "void F() { void x; }",
+        "void F() => 1;",
+        "void F() { int x; x++; }",
+        "void F(int x) { return x++; }",
+        "void F() { Run(); }",
+        "void F(int n) { int x = (void)n; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        assert!(super::transpile(&source).is_err(), "{method}");
+    }
+}

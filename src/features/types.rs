@@ -10,6 +10,7 @@ impl PrimitiveType {
             Self::F32 => "f32",
             Self::F64 => "f64",
             Self::Bool => "bool",
+            Self::Unit => "()",
         }
     }
 }
@@ -79,7 +80,7 @@ pub(crate) fn map_type(node: Node, source: &str) -> Result<PrimitiveType, String
             "double" => Ok(PrimitiveType::F64),
             "bool" => Ok(PrimitiveType::Bool),
             "void" => Err(format!(
-                "void return types are not supported at {}",
+                "void is only valid as a method return type at {}",
                 location(node)
             )),
             other => Err(format!(
@@ -117,11 +118,19 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "void methods",
-        "A `void` return type is refused.",
+        "Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid.",
         &[],
-        &[reject(
-            "public class Box { public static void Run() { return; } }",
-        )],
+        &[
+            accept("public class Box { public static void Run() { return; } }"),
+            accept(
+                "public class Box { public static void Count(int n) { while(n>0) { if(n==2) return; n--; } } }",
+            ),
+            accept("public class Box { public static void Step(int n) => n++; }"),
+            invalid("public class Box { public static void Run() { return 1; } }"),
+            invalid("public class Box { public static int Run() { return; } }"),
+            invalid("public class Box { public static void Run(void n) {} }"),
+            invalid("public class Box { public static void Run() { void x; } }"),
+        ],
     ),
     row(
         "implicit numeric conversions",

@@ -90,6 +90,8 @@ pub enum PrimitiveType {
     F64,
     /// C# `bool`, emitted as `bool`.
     Bool,
+    /// C# void, emitted as Rust unit. Only valid as a method result.
+    Unit,
 }
 
 /// A parameter of the generated Rust function.

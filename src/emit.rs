@@ -36,6 +36,10 @@ pub(crate) fn emit_statement(statement: &Statement, out: &mut String, depth: usi
                 "continue;\n"
             });
         }
+        Statement::ReturnVoid => {
+            indent(out, depth);
+            out.push_str("return;\n");
+        }
         Statement::Return(expr) => {
             indent(out, depth);
             out.push_str("return ");

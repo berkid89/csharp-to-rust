@@ -98,7 +98,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 
 ## Milestone C — larger programs / public API design
 
-- [ ] **CS2RS-016 · P2 · M · Depends: 001 — Support `void` return methods**
+- [x] **CS2RS-016 · P2 · M · Depends: 001 — Support `void` return methods**
   - Decide compatible public return-type representation: unit as a return type, not a valid scalar parameter/local. Support bare `return;` and fallthrough; refuse value returns. Keep old typed API behavior for existing scalar methods; document and isolate any unavoidable 0.x breaking API change before implementation.
   - Acceptance: early return/fallthrough and side effects compile/run; invalid return values and void locals/parameters rejected. Test IR/metadata and downstream API compatibility.
 - [ ] **CS2RS-017 · P2 · M · Ready — Structured diagnostics with source ranges**

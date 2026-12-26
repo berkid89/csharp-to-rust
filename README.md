@@ -67,6 +67,8 @@ Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand 
 
 Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric identity and widening casts. The destination is the type of the enclosing expression. All narrowing casts are refused, including conversions from floating point to integers.
 
+For C# `void`, both `Method::return_type()` and `transpile_method` metadata use `PrimitiveType::Unit` (Rust `()`). This type is only valid as a method result. Exhaustive matches must handle this variant and `Statement::ReturnVoid` for bare returns. Fallthrough needs no synthetic statement. Scalar return signatures and `Statement::Return(Expr)` are unchanged.
+
 Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Handle `Statement::Break` and `Statement::Continue` as jumps to the nearest loop exit and condition respectively. A lowered `for` includes the checked update immediately before each matching `continue` and on normal fallthrough. Break and return bypass it.
 
 Classic `for` loops lower to a scoped `Statement::Block` containing the initializer and a `Statement::While`. Each iteration executes the original body in its own scope before the update. The condition is reevaluated even when the body changes its bound.

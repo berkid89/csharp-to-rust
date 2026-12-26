@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **15 supported**, **9 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **16 supported**, **9 partial**, **23 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -29,7 +29,7 @@ Tracked features: **15 supported**, **9 partial**, **24 unsupported**. These are
 | [simple attributes](#feature-simple-attributes) | Partial | A simple name is kept as metadata and is not emitted. Arguments and qualified names are refused. |
 | [snake_case names](#feature-snake-case-names) | Supported | Plain ASCII identifiers that map to non-keyword Rust names. PascalCase becomes snake_case; C# names stay case-sensitive and Rust name collisions are disambiguated. Escaped identifiers and non-ASCII names are refused. |
 | [primitive types](#feature-primitive-types) | Supported | `int`, `float`, `double`, and `bool`. |
-| [void methods](#feature-void-methods) | Unsupported | A `void` return type is refused. |
+| [void methods](#feature-void-methods) | Supported | Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid. |
 | [implicit numeric conversions](#feature-implicit-numeric-conversions) | Partial | `int` widens to `float` or `double`, and `float` widens to `double`, in returns, explicit local initializers, simple assignment, arithmetic and comparisons. Converting to `float` can round integers beyond 2^24. Narrowing, boolean conversions, decimal, checked and unchecked contexts, mixed compound assignments and mixed conditional arms are unsupported. |
 | [arrays](#feature-arrays) | Unsupported | An array type such as `int[]` is refused. |
 | [interfaces](#feature-interfaces) | Unsupported | An interface declaration is refused. |
@@ -319,12 +319,71 @@ public class Box { public static int Id(bool value) { return value; } }
 
 ### void methods
 
-**Status: Unsupported.** A `void` return type is refused.
+**Status: Supported.** Void methods return Rust unit. Blocks allow fallthrough and bare return, including early exits. Expression bodies require a supported assignment, increment or decrement. Void parameters, locals and value returns are invalid.
 
-**Example 1: Unsupported (rejected).**
+**Example 1: Accepted.**
 
 ```csharp
 public class Box { public static void Run() { return; } }
+```
+
+```rust
+pub fn run() -> () {
+    return;
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static void Count(int n) { while(n>0) { if(n==2) return; n--; } } }
+```
+
+```rust
+pub fn count(mut n: i32) -> () {
+    while n > 0 {
+        if n == 2 {
+            return;
+        }
+        n = i32::wrapping_sub(n, 1);
+    }
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static void Step(int n) => n++; }
+```
+
+```rust
+pub fn step(mut n: i32) -> () {
+    n = i32::wrapping_add(n, 1);
+}
+```
+
+**Example 4: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static void Run() { return 1; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Run() { return; } }
+```
+
+**Example 6: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static void Run(void n) {} }
+```
+
+**Example 7: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static void Run() { void x; } }
 ```
 
 <a id="feature-implicit-numeric-conversions"></a>

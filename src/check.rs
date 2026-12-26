@@ -6,7 +6,7 @@ use tree_sitter::{Node, Parser};
 
 use crate::features::control_flow::{check_conditional, check_for, check_if, check_loop};
 use crate::features::literals::{check_integer, check_real};
-use crate::features::method::{check_method, return_value, single_class, single_method};
+use crate::features::method::{check_method, single_class, single_method};
 use crate::features::names::rust_name;
 use crate::features::operators::{check_binary, check_postfix, check_prefix};
 use crate::features::types::{coerce, map_type, numeric_cast};
@@ -19,11 +19,12 @@ impl PrimitiveType {
             Self::F32 => "float",
             Self::F64 => "double",
             Self::Bool => "bool",
+            Self::Unit => "void",
         }
     }
 
     pub(crate) fn is_numeric(self) -> bool {
-        self != Self::Bool
+        matches!(self, Self::I32 | Self::F32 | Self::F64)
     }
 }
 
@@ -285,7 +286,23 @@ pub(crate) fn check_statement<'src>(
     let node = concrete(node);
     match node.kind() {
         "return_statement" => {
-            let value = return_value(node)?;
+            let value = significant_children(node).into_iter().next();
+            if return_type == PrimitiveType::Unit {
+                if value.is_some() {
+                    return Err(format!(
+                        "void method cannot return a value at {}",
+                        location(node)
+                    ));
+                }
+                flow.reachable = false;
+                return Ok(Statement::ReturnVoid);
+            }
+            let value = value.ok_or_else(|| {
+                format!(
+                    "return statement must include an expression at {}",
+                    location(node)
+                )
+            })?;
             let checked = check_expression(value, source, scope, flow.clone(), needs_mut)?;
             *flow = checked.after();
             flow.reachable = false;

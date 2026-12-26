@@ -69,6 +69,13 @@ class Program {
     // Method names and argument lists use syntax shared by both languages.
     for (name, ty, parameters, body, inputs) in [
         (
+            "steps",
+            "void",
+            "int n",
+            "int x=n++; if(x==0) { for(int i=0;i<n;i++){ if(i==0) return; } } x+=1/x; while(n>1){ n--; if(n==x) return; }",
+            &["0", "1", "3"][..],
+        ),
+        (
             "inc",
             "int",
             "int x",
@@ -552,6 +559,16 @@ class Program {
         writeln!(classes, "{source}").unwrap();
         for args in inputs {
             let call = format!("{name}({args})");
+            if ty == "void" {
+                // Compare normal completion. A missed early return would divide by zero.
+                writeln!(
+                    csharp,
+                    r#"C{name}.{call}; Console.WriteLine("{call} completed");"#
+                )
+                .unwrap();
+                writeln!(main, r#"let _: () = {call}; println!("{call} completed");"#).unwrap();
+                continue;
+            }
             let cs_args = args
                 .split(", ")
                 .zip(parameters.split(", "))
@@ -614,13 +631,16 @@ class Program {
         ("CS0818", "var x; return 0;"),
         ("CS0819", "var x = 1, y = 2; return 0;"),
         ("CS0815", "var x = null; return 0;"),
+        ("CS0126", "return;"),
+        ("CS0127", "return 1;"),
         ("CS0139", "break; continue; return 0;"),
         ("CS0165", "{ int x = 1; } { int x; return x; }"),
         ("CS0220", "return 2147483647 + 1;"),
         ("CS0020", "return 5 / (2 - 2);"),
     ];
     for (code, body) in examples {
-        let source = format!("public class {code} {{ public static int F() {{ {body} }} }}");
+        let result = if code == "CS0127" { "void" } else { "int" };
+        let source = format!("public class {code} {{ public static {result} F() {{ {body} }} }}");
         assert!(
             super::transpile(&source).is_err(),
             "unexpected acceptance: {source}"
