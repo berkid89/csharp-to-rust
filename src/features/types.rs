@@ -32,10 +32,35 @@ pub(crate) fn expect_type(
     }
 }
 
+fn can_widen(from: PrimitiveType, to: PrimitiveType) -> bool {
+    use PrimitiveType::*;
+    matches!((from, to), (I32, F32 | F64) | (F32, F64))
+}
+
+pub(crate) fn numeric_cast(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, String> {
+    if !expr.ty.is_numeric() || !target.is_numeric() {
+        return Err(format!(
+            "casts involving bool are not supported at {}",
+            location(node)
+        ));
+    }
+    if expr.ty != target && !can_widen(expr.ty, target) {
+        return Err(format!(
+            "narrowing cast from {} to {} is not supported at {}",
+            expr.ty.csharp(),
+            target.csharp(),
+            location(node)
+        ));
+    }
+    Ok(Expr {
+        ty: target,
+        kind: ExprKind::Cast(Box::new(expr)),
+    })
+}
+
 /// Keep widening explicit in the IR so every intermediate rounds at its own type.
 pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, String> {
-    use PrimitiveType::*;
-    if matches!((expr.ty, target), (I32, F32 | F64) | (F32, F64)) {
+    if can_widen(expr.ty, target) {
         return Ok(Expr {
             ty: target,
             kind: ExprKind::Widen(Box::new(expr)),

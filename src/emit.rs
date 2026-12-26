@@ -11,7 +11,7 @@ pub(super) fn emit(method: &Method) -> String {
     let mut out = write_signature(method);
     if let [Statement::Return(expr)] = method.body.as_slice() {
         indent(&mut out, 1);
-        emit_expr(expr, &mut out);
+        emit_return_value(expr, &mut out);
         out.push('\n');
     } else {
         emit_statements(&method.body, &mut out, 1);
@@ -31,7 +31,7 @@ pub(crate) fn emit_statement(statement: &Statement, out: &mut String, depth: usi
         Statement::Return(expr) => {
             indent(out, depth);
             out.push_str("return ");
-            emit_expr(expr, out);
+            emit_return_value(expr, out);
             out.push_str(";\n");
         }
         Statement::Let(locals) => emit_let(locals, out, depth),
@@ -63,6 +63,27 @@ pub(crate) fn indent(out: &mut String, depth: usize) {
     }
 }
 
+// A return already delimits its operand. Nested casts still need grouping
+// before comparisons such as (x as f32) < y.
+fn emit_return_value(expr: &Expr, out: &mut String) {
+    match &expr.kind {
+        ExprKind::Cast(inner) if inner.ty == expr.ty => emit_return_value(inner, out),
+        ExprKind::Widen(inner) | ExprKind::Cast(inner) => emit_cast(inner, expr, out),
+        _ => emit_expr(expr, out),
+    }
+}
+
+fn emit_cast(inner: &Expr, result: &Expr, out: &mut String) {
+    match inner.kind {
+        ExprKind::Name(_) | ExprKind::Group(_) | ExprKind::Cast(_) | ExprKind::Widen(_) => {
+            emit_expr(inner, out)
+        }
+        _ => emit_group(inner, out),
+    }
+    out.push_str(" as ");
+    out.push_str(result.ty.rust());
+}
+
 pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
     match &expr.kind {
         ExprKind::Name(name) => out.push_str(name),
@@ -70,11 +91,10 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
         ExprKind::Real(number) => emit_real(number, expr.ty, out),
         ExprKind::Bool(value) => emit_bool(*value, out),
         ExprKind::Group(inner) => emit_group(inner, out),
-        ExprKind::Widen(inner) => {
+        ExprKind::Cast(inner) if inner.ty == expr.ty => emit_group(inner, out),
+        ExprKind::Widen(inner) | ExprKind::Cast(inner) => {
             out.push('(');
-            emit_group(inner, out);
-            out.push_str(" as ");
-            out.push_str(expr.ty.rust());
+            emit_cast(inner, expr, out);
             out.push(')');
         }
         ExprKind::Unary(operator, operand) => emit_unary(*operator, operand, expr.ty, out),

@@ -507,3 +507,27 @@ fn widening_ir_preserves_intermediate_types() {
     assert!(matches!(left.kind(), ExprKind::Widen(x) if x.ty() == PrimitiveType::I32));
     assert!(matches!(right.kind(), ExprKind::Real(_)));
 }
+
+#[test]
+fn explicit_cast_ir_distinguishes_identity_and_widening_from_coercion() {
+    let method =
+        analyze_method("public class C { public static double F(int x) => (float)(int)x; }")
+            .unwrap();
+    let Statement::Return(result) = &method.body()[0] else {
+        panic!("expected return")
+    };
+    let ExprKind::Widen(single) = result.kind() else {
+        panic!("expected implicit widening")
+    };
+    let ExprKind::Cast(identity) = single.kind() else {
+        panic!("expected explicit widening")
+    };
+    let ExprKind::Cast(input) = identity.kind() else {
+        panic!("expected identity cast")
+    };
+    assert_eq!(result.ty(), PrimitiveType::F64);
+    assert_eq!(single.ty(), PrimitiveType::F32);
+    assert_eq!(identity.ty(), PrimitiveType::I32);
+    assert_eq!(input.ty(), PrimitiveType::I32);
+    assert!(matches!(input.kind(), ExprKind::Name(name) if name == "x"));
+}

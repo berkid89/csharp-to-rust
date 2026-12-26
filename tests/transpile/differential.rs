@@ -304,6 +304,55 @@ class Program {
             "return x % 2f;",
             &["-7", "16777217"],
         ),
+        (
+            "castint",
+            "int",
+            "int x",
+            "return (int)x;",
+            &["-2147483648", "2147483647"],
+        ),
+        (
+            "castsingle",
+            "float",
+            "int x",
+            "return (float)x;",
+            &["16777217", "-16777219", "2147483647"],
+        ),
+        (
+            "castwide",
+            "double",
+            "int x",
+            "return (double)x;",
+            &["16777217", "-2147483648"],
+        ),
+        (
+            "castchain",
+            "double",
+            "int x",
+            "return (double)(float)x;",
+            &["16777217", "-16777219"],
+        ),
+        (
+            "castorder",
+            "double",
+            "int x",
+            "return (double)x++ - x;",
+            &["2", "2147483647"],
+        ),
+        (
+            "castreal",
+            "double",
+            "float x, float y",
+            "return (double)(float)(x / y);",
+            &["1.0, 3.0", "-0.0, 1.0", "1.0, 0.0", "0.0, 0.0"],
+        ),
+        (
+            "castidentity",
+            "double",
+            "double x",
+            "return (double)x;",
+            &["-0.0", "1.0"],
+        ),
         ("dec", "int", "int x", "return x - 1;", &["-2147483648"]),
         (
             "mul",
@@ -466,6 +515,8 @@ class Program {
 
     let mut invalid = String::from("class Program { static void Main() {} }\n");
     let examples = [
+        ("CS0221", "return (int)2147483648.0;"),
+        ("CS0030", "return (int)true;"),
         ("CS0266", "double x = 1.5; return x;"),
         ("CS0818", "var x; return 0;"),
         ("CS0819", "var x = 1, y = 2; return 0;"),

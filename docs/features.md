@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **13 supported**, **7 partial**, **25 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **13 supported**, **8 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -54,7 +54,7 @@ Tracked features: **13 supported**, **7 partial**, **25 unsupported**. These are
 | [method calls](#feature-method-calls) | Unsupported | Calling a method is refused. |
 | [member access](#feature-member-access) | Unsupported | Reading or writing a member through `.` is refused. |
 | [indexing](#feature-indexing) | Unsupported | An element access such as `value[0]` is refused. |
-| [casts](#feature-casts) | Unsupported | A cast expression is refused. |
+| [casts](#feature-casts) | Partial | Explicit numeric casts allow `int` to `int`, `float`, or `double`, `float` to `float` or `double`, and `double` to `double`. Widening to `float` can round. Floating identity and widening preserve signed zero, infinity and NaN classification. All narrowing is refused, even for constants, so no saturating conversion is emitted for overflow, NaN or infinity. Casts involving `bool`, other types and checked or unchecked contexts are unsupported. |
 | [conditional expressions](#feature-conditional-expressions) | Partial | `?:` requires a `bool` condition and two arms of the same supported primitive type. Only the selected arm runs. The checker tracks the true and false paths into each arm. Afterward, a local must be assigned on every path. A constant condition or a later test of the boolean result cannot prove assignment. |
 | [lambdas](#feature-lambdas) | Unsupported | A lambda expression is refused. |
 | [LINQ](#feature-linq) | Unsupported | A query expression is refused. |
@@ -338,7 +338,7 @@ public class Box { public static float Id(int value) { return value; } }
 
 ```rust
 pub fn id(value: i32) -> f32 {
-    ((value) as f32)
+    value as f32
 }
 ```
 
@@ -350,9 +350,9 @@ public class Box { public static double Via(int x) { float y = x; double z; z = 
 
 ```rust
 pub fn via(x: i32) -> f64 {
-    let y: f32 = ((x) as f32);
+    let y: f32 = (x as f32);
     let z: f64;
-    z = ((y) as f64);
+    z = (y as f64);
     return z;
 }
 ```
@@ -365,7 +365,7 @@ public class Box { public static double Half(int x) { return x / 2.0; } }
 
 ```rust
 pub fn half(x: i32) -> f64 {
-    ((x) as f64) / 2.0f64
+    (x as f64) / 2.0f64
 }
 ```
 
@@ -377,7 +377,7 @@ public class Box { public static bool Equal(int x, float y) { return x == y; } }
 
 ```rust
 pub fn equal(x: i32, y: f32) -> bool {
-    ((x) as f32) == y
+    (x as f32) == y
 }
 ```
 
@@ -887,7 +887,7 @@ public class Box { public static float Rem(int x) { return x % 2f; } }
 
 ```rust
 pub fn rem(x: i32) -> f32 {
-    ((x) as f32) % 2f32
+    (x as f32) % 2f32
 }
 ```
 
@@ -976,12 +976,54 @@ public class Box { public static int First(int value) { return (new int[] { valu
 
 ### casts
 
-**Status: Unsupported.** A cast expression is refused.
+**Status: Partial.** Explicit numeric casts allow `int` to `int`, `float`, or `double`, `float` to `float` or `double`, and `double` to `double`. Widening to `float` can round. Floating identity and widening preserve signed zero, infinity and NaN classification. All narrowing is refused, even for constants, so no saturating conversion is emitted for overflow, NaN or infinity. Casts involving `bool`, other types and checked or unchecked contexts are unsupported.
 
-**Example 1: Unsupported (rejected).**
+**Example 1: Accepted.**
 
 ```csharp
-public class Box { public static int Id(float value) { return (int)value; } }
+public class Box { public static int Id(int x) { return (int)x; } }
+```
+
+```rust
+pub fn id(x: i32) -> i32 {
+    x
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static double Chain(int x) { return (double)(float)x; } }
+```
+
+```rust
+pub fn chain(x: i32) -> f64 {
+    (x as f32) as f64
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Narrow(float x) { return (int)x; } }
+```
+
+**Example 4: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Narrow(double x) { return (int)x; } }
+```
+
+**Example 5: Unsupported (rejected).**
+
+```csharp
+public class Box { public static float Narrow(double x) { return (float)x; } }
+```
+
+**Example 6: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Bad() { return (int)true; } }
 ```
 
 <a id="feature-conditional-expressions"></a>

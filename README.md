@@ -65,6 +65,8 @@ Exhaustive matches on `ExprKind` must handle `Conditional`. Evaluate its boolean
 
 Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand keeps its original type. The enclosing expression gives the destination type. Apply that conversion before the next operation to preserve rounding. For example, converting `16777217` through `float` to `double` yields `16777216`, while direct conversion to `double` preserves the integer exactly.
 
+Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric identity and widening casts. The destination is the type of the enclosing expression. All narrowing casts are refused, including conversions from floating point to integers.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

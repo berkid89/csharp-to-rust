@@ -111,3 +111,97 @@ fn widening_does_not_allow_narrowing_or_other_conversions() {
         assert!(super::transpile(&source).is_err(), "{method}");
     }
 }
+
+#[test]
+fn explicit_cast_matrix_is_numeric_identity_and_widening_only() {
+    let mut rust = String::new();
+    for from in ["int", "float", "double", "bool"] {
+        for to in ["int", "float", "double", "bool"] {
+            let source = format!(
+                "public class C {{ public static {to} {from}_{to}({from} x) => ({to})x; }}"
+            );
+            let result = super::transpile(&source);
+            match (from, to) {
+                ("bool", _) | (_, "bool") => assert!(result.unwrap_err().contains("bool")),
+                ("float" | "double", "int") | ("double", "float") => {
+                    let err = result.unwrap_err();
+                    assert!(
+                        err.contains("narrowing") && err.contains("line 1, column"),
+                        "{err}"
+                    );
+                }
+                _ => rust.push_str(&result.unwrap_or_else(|e| panic!("{source}: {e}"))),
+            }
+        }
+    }
+    super::assert_runs(
+        "cast_matrix",
+        &rust,
+        r#"
+        assert_eq!(int_int(i32::MIN), i32::MIN);
+        assert_eq!(int_float(16777217), 16777216.0);
+        assert_eq!(int_double(i32::MAX), 2147483647.0);
+        assert_eq!(float_float(-0.0).to_bits(), (-0f32).to_bits());
+        assert_eq!(float_double(f32::MAX), f64::from(f32::MAX));
+        assert_eq!(float_double(f32::NEG_INFINITY), f64::NEG_INFINITY);
+        assert!(float_double(f32::NAN).is_nan());
+        assert!(double_double(f64::NAN).is_nan());
+    "#,
+    );
+}
+
+#[test]
+fn explicit_casts_preserve_rounding_grouping_and_side_effects() {
+    let mut rust = String::new();
+    for method in [
+        "double Chain(int x) => (double)(float)x;",
+        "double Before(int x) => (double)x / 2;",
+        "double After(int x) => (double)(x / 2);",
+        "double Order(int x) => (double)x++ - x;",
+        "double Store() { int x; var y = (float)(x = 3); return (double)y + x; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap());
+    }
+    super::assert_runs(
+        "cast_order",
+        &rust,
+        r#"
+        assert_eq!(chain(16777217), 16777216.0);
+        assert_eq!(before(3), 1.5);
+        assert_eq!(after(3), 1.0);
+        assert_eq!(order(4), -1.0);
+        assert_eq!(store(), 6.0);
+    "#,
+    );
+}
+
+#[test]
+fn explicit_casts_reject_narrowing_and_unsupported_contexts() {
+    for expr in [
+        "(int)1.5",
+        "(int)2147483648.0",
+        "(int)(0.0/0.0)",
+        "(int)(1.0/0.0)",
+        "(float)1e100",
+        "(decimal)1",
+        "(long)1",
+        "(float)1m",
+        "checked((double)1)",
+        "unchecked((int)2.5)",
+        "(double)(2147483647 + 1)",
+        "1 / (int)0",
+        "1 / ((float)16777217 == 16777216f ? 0 : 1)",
+    ] {
+        let source = format!("public class C {{ public static double F() => {expr}; }}");
+        assert!(super::transpile(&source).is_err(), "{expr}");
+    }
+    for body in [
+        "int x; return (double)x;",
+        "(int)y++; return y;",
+        "((int)y) = 2; return y;",
+    ] {
+        let source = format!("public class C {{ public static double F(int y) {{ {body} }} }}");
+        assert!(super::transpile(&source).is_err(), "{body}");
+    }
+}

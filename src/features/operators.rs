@@ -525,11 +525,20 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "casts",
-        "A cast expression is refused.",
-        &["cast_expression"],
-        &[reject(
-            "public class Box { public static int Id(float value) { return (int)value; } }",
-        )],
+        "Explicit numeric casts allow `int` to `int`, `float`, or `double`, `float` to `float` or `double`, and `double` to `double`. Widening to `float` can round. Floating identity and widening preserve signed zero, infinity and NaN classification. All narrowing is refused, even for constants, so no saturating conversion is emitted for overflow, NaN or infinity. Casts involving `bool`, other types and checked or unchecked contexts are unsupported.",
+        &[],
+        &[
+            accept("public class Box { public static int Id(int x) { return (int)x; } }"),
+            accept(
+                "public class Box { public static double Chain(int x) { return (double)(float)x; } }",
+            ),
+            reject("public class Box { public static int Narrow(float x) { return (int)x; } }"),
+            reject("public class Box { public static int Narrow(double x) { return (int)x; } }"),
+            reject(
+                "public class Box { public static float Narrow(double x) { return (float)x; } }",
+            ),
+            invalid("public class Box { public static int Bad() { return (int)true; } }"),
+        ],
     ),
     row(
         "conditional expressions",

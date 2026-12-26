@@ -9,7 +9,7 @@ use crate::features::literals::{check_integer, check_real};
 use crate::features::method::{check_method, return_value, single_class, single_method};
 use crate::features::names::rust_name;
 use crate::features::operators::{check_binary, check_postfix, check_prefix};
-use crate::features::types::coerce;
+use crate::features::types::{coerce, map_type, numeric_cast};
 use crate::features::variables::{check_assignment, check_local, is_side_effect, require_assigned};
 
 impl PrimitiveType {
@@ -326,6 +326,18 @@ pub(crate) fn check_expression<'src>(
                 when_true: inner.when_true,
                 when_false: inner.when_false,
             })
+        }
+        "cast_expression" => {
+            let target = node
+                .child_by_field_name("type")
+                .ok_or_else(|| format!("cast is missing its type at {}", location(node)))?;
+            let value = node
+                .child_by_field_name("value")
+                .ok_or_else(|| format!("cast is missing its operand at {}", location(node)))?;
+            let ty = map_type(target, source)?;
+            let operand = check_expression(value, source, scope, flow, needs_mut)?;
+            let after = operand.after();
+            Ok(Checked::value(numeric_cast(operand.expr, ty, node)?, after))
         }
         "conditional_expression" => check_conditional(node, source, scope, flow, needs_mut),
         "binary_expression" => check_binary(node, source, scope, flow, needs_mut),

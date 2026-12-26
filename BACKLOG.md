@@ -80,7 +80,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with 61 standard tests, 5 doctests, the Roslyn suite, CLI output execution and formatting, lint and generated docs checks. Exhaustive matches need `ExprKind::Widen`. Compound assignments and conditional arms still require matching types.
   - Implement typed conversion IR/coercion at return, local initialization, assignment and mixed numeric binary operators for `int → float/double` and `float → double`. Keep narrowing, bool conversions, `decimal` and checked/unchecked contexts explicitly out of scope.
   - Acceptance: operator promotion and assignment examples agree with C#; rounding around `2^24`, mixed comparisons and rejected narrowing tested. Validate existing typed IR consumers; document new conversion node.
-- [ ] **CS2RS-012 · P1 · M · Depends: 011 — Support conservative explicit numeric casts**
+- [x] **CS2RS-012 · P1 · M · Done (dependency: 011) — Support conservative explicit numeric casts**
+  - Verified on `codex/cs2rs-001` with the 16-pair matrix, 65 standard tests, 5 doctests, Roslyn comparisons, CLI output compiled with warnings denied, formatting, lint and generated docs. Only numeric identity and widening are supported. All narrowing, boolean casts and checked/unchecked contexts are refused. Exhaustive IR matches need `ExprKind::Cast`.
   - Initially support conversions with unambiguous semantics (identity and verified widening, plus selected narrowing only where C# semantics are specified and faithfully represented). Design/reject overflow, NaN, infinity, checked/unchecked behavior explicitly; do not substitute Rust saturation for C# semantics by default.
   - Acceptance: exact per-conversion supported/unsupported matrix, boundary tests and IR representation; if uncertain narrowing remains refused with useful diagnostics.
 - [ ] **CS2RS-013 · P1 · M · Depends: 001 — Add `while` loops (no break/continue initially)**

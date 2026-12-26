@@ -237,7 +237,9 @@ impl Expr {
         match &self.kind {
             ExprKind::Real(text) => text.replace('_', "").parse().ok(),
             // Every i32 and f32 is exactly representable as f64.
-            ExprKind::Widen(inner) => Some(convert(inner.constant_number()?)),
+            ExprKind::Widen(inner) | ExprKind::Cast(inner) => {
+                Some(convert(inner.constant_number()?))
+            }
             ExprKind::Group(inner) => inner.constant_real(convert),
             ExprKind::Unary(UnaryOp::Negate, inner) => Some(-inner.constant_real::<T>(convert)?),
             ExprKind::Conditional { .. } => {
@@ -297,7 +299,9 @@ impl Expr {
     pub(crate) fn constant_integer(&self) -> Option<i32> {
         match &self.kind {
             ExprKind::Integer(value) => Some(*value),
-            ExprKind::Group(inner) => inner.constant_integer(),
+            ExprKind::Group(inner) | ExprKind::Cast(inner) if self.ty == PrimitiveType::I32 => {
+                inner.constant_integer()
+            }
             ExprKind::Conditional { .. } => self.constant_choice(Self::constant_integer),
             _ => None,
         }
@@ -322,6 +326,9 @@ pub enum ExprKind {
     /// Implicit numeric widening. The enclosing expression gives the destination
     /// type and the operand retains its original checked type.
     Widen(Box<Expr>),
+    /// An explicit numeric identity or widening cast. The enclosing expression
+    /// gives the destination type. The operand retains its original type.
+    Cast(Box<Expr>),
     /// A unary operator and its operand.
     Unary(UnaryOp, Box<Expr>),
     /// A binary operator and its operands, in source order.
