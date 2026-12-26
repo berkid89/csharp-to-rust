@@ -393,3 +393,23 @@ fn composition_rejects_invalid_flow_and_array_uses() {
         );
     }
 }
+
+pub(super) const WIDE_CHOICE: &str = "class WideChoice { public static double ChooseWide(float[] a,double[] b,int i,bool first) => first ? (double)a[i] : b[i]; }";
+
+#[test]
+fn ternary_widening_cast_is_warning_free() {
+    use csharp_to_rust::arrays::v2;
+    let method = v2::analyze_method(WIDE_CHOICE).unwrap();
+    let rust = format!("#![deny(warnings)]\n{}", v2::emit_method(&method));
+    super::check_rust_with_overflow(
+        "wide_choice",
+        &rust,
+        Some(
+            r#"
+assert_eq!(choose_wide(&[-0.0],&[],0,true).to_bits(),(-0.0f64).to_bits());
+assert_eq!(choose_wide(&[],&[1.25],0,false),1.25);
+"#,
+        ),
+        true,
+    );
+}

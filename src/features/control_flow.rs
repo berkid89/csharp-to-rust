@@ -80,9 +80,9 @@ pub(crate) fn emit_conditional(
     out.push_str("if ");
     emit_expr(condition, out);
     out.push_str(" { ");
-    emit_expr(consequence, out);
+    crate::emit::emit_return_value(consequence, out);
     out.push_str(" } else { ");
-    emit_expr(alternative, out);
+    crate::emit::emit_return_value(alternative, out);
     out.push_str(" }");
 }
 

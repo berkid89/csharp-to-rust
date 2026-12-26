@@ -4,6 +4,7 @@ use std::fmt::Write;
 use csharp_to_rust::{analyze_array_method, emit_array_method};
 
 const COMPOSED: &[&str] = &[
+    crate::arrays::WIDE_CHOICE,
     "class Gate { public static bool Enabled(bool[] a,int i,bool skip,bool take) => skip || (take && a[i]); }",
     "class Choice { public static double Choose(double[] a,double[] b,int i,bool first) => first ? a[i] : b[i]; }",
     "class SingleChoice { public static float ChooseSingle(float[] a,float[] b,int i,bool first) => first ? a[i] : b[i]; }",
@@ -59,9 +60,13 @@ class Program {
         foreach(float x in new[]{-0f,1.25f,float.NegativeInfinity,float.NaN}) {
             double y=SingleChoice.ChooseSingle(new[]{x},Array.Empty<float>(),0,true);
             Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
+            y=WideChoice.ChooseWide(new[]{x},Array.Empty<double>(),0,true);
+            Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
         }
         foreach(double x in new[]{-0d,-1.25d,double.PositiveInfinity,double.NaN}) {
             double y=Choice.Choose(Array.Empty<double>(),new[]{x},0,false);
+            Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
+            y=WideChoice.ChooseWide(Array.Empty<float>(),new[]{x},0,false);
             Console.WriteLine(double.IsNaN(y) ? "NaN" : BitConverter.DoubleToUInt64Bits(y).ToString("X16"));
         }
         Console.WriteLine(OrderFlow.Pair(items,1));
@@ -114,8 +119,8 @@ println!("{}",u8::from(enabled(&[],-1,true,true)));
 println!("{}",u8::from(enabled(&[],0,false,false)));
 for flag in [true,false] {println!("{}",u8::from(enabled(&[flag],0,false,true)));}
 let bits=|y:f64| if y.is_nan() {"NaN".to_owned()} else {format!("{:016X}",y.to_bits())};
-for x in [-0.0,1.25,f32::NEG_INFINITY,f32::NAN] {println!("{}",bits(f64::from(choose_single(&[x],&[],0,true))));}
-for x in [-0.0,-1.25,f64::INFINITY,f64::NAN] {println!("{}",bits(choose(&[],&[x],0,false)));}
+for x in [-0.0,1.25,f32::NEG_INFINITY,f32::NAN] {println!("{}",bits(f64::from(choose_single(&[x],&[],0,true)))); println!("{}",bits(choose_wide(&[x],&[],0,true)));}
+for x in [-0.0,-1.25,f64::INFINITY,f64::NAN] {println!("{}",bits(choose(&[],&[x],0,false))); println!("{}",bits(choose_wide(&[],&[x],0,false)));}
 println!("{}",pair(&items,1));
 for a in [&[][..],&[0,2,3],&[2,-1,9],&[0,9,2]] {println!("{}",walk(a));}
 probe("int",&items,read_int,count,pick,|x|x.to_string());

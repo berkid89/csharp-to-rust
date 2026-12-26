@@ -83,9 +83,9 @@ pub(crate) fn indent(out: &mut String, depth: usize) {
     }
 }
 
-// A return already delimits its operand. Nested casts still need grouping
+// A return or conditional arm already delimits its value. Nested casts still need grouping
 // before comparisons such as (x as f32) < y.
-fn emit_return_value(expr: &Expr, out: &mut String) {
+pub(crate) fn emit_return_value(expr: &Expr, out: &mut String) {
     match &expr.kind {
         ExprKind::Cast(inner) if inner.ty == expr.ty => emit_return_value(inner, out),
         ExprKind::Widen(inner) | ExprKind::Cast(inner) => emit_cast(inner, expr, out),
