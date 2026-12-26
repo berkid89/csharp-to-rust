@@ -202,26 +202,40 @@ pub(crate) fn check_loop<'src>(
 
     // The first test cannot rely on writes from any previous iteration.
     let mut repeat = checked.when_true;
-    let body = if concrete(body).kind() == "empty_statement" {
+    scope.loops.push(Default::default());
+    let mut body = if concrete(body).kind() == "empty_statement" {
         Statement::Block(Vec::new())
     } else {
         check_branch(body, source, scope, return_type, &mut repeat, needs_mut)?
     };
-    // The body scope ends before the update. A return bypasses it entirely.
-    let body = if let Some(update) = update {
-        let step = check_effect(update, source, scope, &mut repeat, needs_mut)?;
+    let jumps = scope.loops.pop().expect("active loop");
+    let falls_through = repeat.reachable;
+    if let Some(paths) = &jumps.continues {
+        repeat = join(&repeat, paths);
+    }
+    if let Some(update) = update {
+        // Check once outside the body scope, on every path reaching the update.
+        let mut step_mut = HashSet::new();
+        let step = check_effect(update, source, scope, &mut repeat, &mut step_mut)?;
         if repeat.reachable {
-            Statement::Block(vec![body, step])
-        } else {
-            body
+            needs_mut.extend(step_mut);
         }
-    } else {
-        body
-    };
-    // Without break, normal exit always passes through the false condition.
+        if jumps.continues.is_some() {
+            let Statement::Expression(expr) = &step else {
+                unreachable!("checked effect")
+            };
+            insert_continue_updates(&mut body, expr);
+        }
+        if falls_through {
+            body = Statement::Block(vec![body, step]);
+        }
+    }
+    let mut exit = checked.when_false;
+    if let Some(paths) = jumps.breaks {
+        exit = join(&exit, &paths);
+    }
     // A write reaching the next test may repeat, but never proves initialization
     // on the zero-iteration path. Block locals have already left scope.
-    let mut exit = checked.when_false;
     if repeat.reachable {
         for &name in repeat.assigned.iter().chain(&repeat.maybe) {
             if !flow.assigned.contains(name) && !flow.maybe.contains(name) {
@@ -240,6 +254,38 @@ pub(crate) fn check_loop<'src>(
         condition: checked.expr,
         body: Box::new(body),
     })
+}
+
+// A lowered for uses a while. Only continues targeting this loop need its step.
+fn insert_continue_updates(stmt: &mut Statement, update: &Expr) {
+    match stmt {
+        Statement::Continue => {
+            *stmt = Statement::Block(vec![
+                Statement::Expression(update.clone()),
+                Statement::Continue,
+            ])
+        }
+        Statement::Block(items) => {
+            for item in items {
+                insert_continue_updates(item, update);
+            }
+        }
+        Statement::If {
+            consequence,
+            alternative,
+            ..
+        } => {
+            insert_continue_updates(consequence, update);
+            if let Some(other) = alternative {
+                insert_continue_updates(other, update);
+            }
+        }
+        Statement::While { .. }
+        | Statement::Break
+        | Statement::Return(_)
+        | Statement::Expression(_)
+        | Statement::Let(_) => {}
+    }
 }
 
 pub(crate) fn check_branch<'src>(
@@ -310,7 +356,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "while loops",
-        "A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused.",
+        "A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively.",
         &[],
         &[
             accept(
@@ -319,10 +365,10 @@ pub(crate) const ROWS: &[Feature] = &[
             accept(
                 "public class Box { public static int Last(int n) { int x; while ((x = n--) > 0) { } return x; } }",
             ),
-            reject(
+            accept(
                 "public class Box { public static int Stop(int n) { while (n > 0) { break; } return n; } }",
             ),
-            reject(
+            accept(
                 "public class Box { public static int Skip(int n) { while (n > 0) { n--; continue; } return n; } }",
             ),
             invalid(
@@ -332,7 +378,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "classic for loops",
-        "Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused.",
+        "Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists,",
         &[],
         &[
             accept(
@@ -350,6 +396,18 @@ pub(crate) const ROWS: &[Feature] = &[
             invalid(
                 "public class Box { public static int Leak(int n) { for (int i=0; i<n; i++) { } return i; } }",
             ),
+        ],
+    ),
+    row(
+        "break and continue",
+        "Transfers target the nearest while or classic for. Continue runs the for update exactly once before retesting. Break and return bypass the update. Assignment must hold on all paths reaching a read.",
+        &[],
+        &[
+            accept(
+                "public class Box { public static int F(int n) { for (int i=0; i<n; i++) { if (i==0) continue; break; } return n; } }",
+            ),
+            invalid("public class Box { public static int F() { break; return 0; } }"),
+            invalid("public class Box { public static int F() { continue; return 0; } }"),
         ],
     ),
     row(

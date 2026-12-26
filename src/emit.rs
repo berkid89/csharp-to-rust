@@ -28,6 +28,14 @@ pub(crate) fn emit_statements(statements: &[Statement], out: &mut String, depth:
 
 pub(crate) fn emit_statement(statement: &Statement, out: &mut String, depth: usize) {
     match statement {
+        Statement::Break | Statement::Continue => {
+            indent(out, depth);
+            out.push_str(if matches!(statement, Statement::Break) {
+                "break;\n"
+            } else {
+                "continue;\n"
+            });
+        }
         Statement::Return(expr) => {
             indent(out, depth);
             out.push_str("return ");

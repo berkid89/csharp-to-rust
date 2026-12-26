@@ -582,3 +582,36 @@ fn classic_for_lowers_to_scoped_initializer_and_while() {
         matches!(update.kind(), ExprKind::Update(UpdateOp::PostIncrement, name) if name == "i"))
     );
 }
+
+#[test]
+fn loop_jumps_lower_update_only_before_continue() {
+    let method = analyze_method(
+        "public class C { public static int F(int n) {
+        for(int i=0;i<n;i++) if(i==1) break; else continue;
+        return n;
+    } }",
+    )
+    .unwrap();
+    let Statement::Block(scope) = &method.body()[0] else {
+        panic!()
+    };
+    let Statement::While { body, .. } = &scope[1] else {
+        panic!()
+    };
+    let Statement::If {
+        consequence,
+        alternative: Some(other),
+        ..
+    } = body.as_ref()
+    else {
+        panic!()
+    };
+    assert!(matches!(consequence.as_ref(), Statement::Break));
+    let Statement::Block(items) = other.as_ref() else {
+        panic!()
+    };
+    assert!(matches!(
+        items.as_slice(),
+        [Statement::Expression(_), Statement::Continue]
+    ));
+}

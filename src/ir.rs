@@ -134,6 +134,10 @@ impl Local {
 /// A type-checked statement.
 #[derive(Debug)]
 pub enum Statement {
+    /// Exit the nearest loop.
+    Break,
+    /// Retest the nearest loop. Any required update precedes this jump.
+    Continue,
     /// `return` with a type-checked expression.
     Return(Expr),
     /// Local declarations. Each name is the resolved Rust name.
@@ -173,13 +177,17 @@ impl Statement {
                 consequence.always_returns()
                     && alternative.as_deref().is_some_and(Self::always_returns)
             }
-            Self::Let(_) | Self::Expression(_) | Self::While { .. } => false,
+            Self::Break
+            | Self::Continue
+            | Self::Let(_)
+            | Self::Expression(_)
+            | Self::While { .. } => false,
         }
     }
 }
 
 /// A type-checked expression and the type it was checked as.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Expr {
     pub(crate) kind: ExprKind,
     pub(crate) ty: PrimitiveType,
@@ -318,7 +326,7 @@ impl Expr {
 /// The structure of a type-checked expression.
 ///
 /// Names stored here are resolved Rust names, not the original C# spellings.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ExprKind {
     /// A parameter or local.
     Name(String),

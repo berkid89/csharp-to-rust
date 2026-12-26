@@ -67,7 +67,7 @@ Exhaustive matches on `ExprKind` must also handle `Widen(operand)`. The operand 
 
 Exhaustive matches also need `ExprKind::Cast(operand)` for explicit numeric identity and widening casts. The destination is the type of the enclosing expression. All narrowing casts are refused, including conversions from floating point to integers.
 
-Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Loop transfers such as `break` and `continue` remain unsupported.
+Exhaustive statement matches must handle `Statement::While { condition, body }`. Evaluate the boolean condition before each iteration. The body may run zero times. Handle `Statement::Break` and `Statement::Continue` as jumps to the nearest loop exit and condition respectively. A lowered `for` includes the checked update immediately before each matching `continue` and on normal fallthrough. Break and return bypass it.
 
 Classic `for` loops lower to a scoped `Statement::Block` containing the initializer and a `Statement::While`. Each iteration executes the original body in its own scope before the update. The condition is reevaluated even when the body changes its bound.
 

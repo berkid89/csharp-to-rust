@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **13 supported**, **10 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **15 supported**, **9 partial**, **24 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -41,8 +41,9 @@ Tracked features: **13 supported**, **10 partial**, **24 unsupported**. These ar
 | [assignment](#feature-assignment) | Partial | Plain `=` targets a parameter or local. Arithmetic `+=`, `-=`, `*=`, `/=`, and `%=` require an assigned target and matching `int`, `float`, or `double` operands. They read the target before the right operand, use the corresponding binary arithmetic rules, and yield the stored value. Only plain assignment accepts implicit widening. Other compound operators are unsupported. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
-| [while loops](#feature-while-loops) | Partial | A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused. |
-| [classic for loops](#feature-classic-for-loops) | Partial | Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused. |
+| [while loops](#feature-while-loops) | Supported | A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. |
+| [classic for loops](#feature-classic-for-loops) | Partial | Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, |
+| [break and continue](#feature-break-and-continue) | Supported | Transfers target the nearest while or classic for. Continue runs the for update exactly once before retesting. Break and return bypass the update. Assignment must hold on all paths reaching a read. |
 | [other loops](#feature-other-loops) | Unsupported | `foreach` and `do` are refused. |
 | [switch statements](#feature-switch-statements) | Unsupported | A `switch` statement is refused. |
 | [local functions](#feature-local-functions) | Unsupported | A function declared inside a method is refused. |
@@ -699,7 +700,7 @@ pub fn sign(value: i32) -> i32 {
 
 ### while loops
 
-**Status: Partial.** A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively. `break` and `continue` are refused.
+**Status: Supported.** A `bool` condition runs before each iteration, including the final false test. An empty statement body is allowed. The body can run zero times, so body-only writes and returns cannot establish definite assignment or a guaranteed return. Constant conditions are treated conservatively.
 
 **Example 1: Accepted.**
 
@@ -733,16 +734,35 @@ pub fn last(mut n: i32) -> i32 {
 }
 ```
 
-**Example 3: Unsupported (rejected).**
+**Example 3: Accepted.**
 
 ```csharp
 public class Box { public static int Stop(int n) { while (n > 0) { break; } return n; } }
 ```
 
-**Example 4: Unsupported (rejected).**
+```rust
+pub fn stop(n: i32) -> i32 {
+    while n > 0 {
+        break;
+    }
+    return n;
+}
+```
+
+**Example 4: Accepted.**
 
 ```csharp
 public class Box { public static int Skip(int n) { while (n > 0) { n--; continue; } return n; } }
+```
+
+```rust
+pub fn skip(mut n: i32) -> i32 {
+    while n > 0 {
+        n = i32::wrapping_sub(n, 1);
+        continue;
+    }
+    return n;
+}
 ```
 
 **Example 5: Invalid (rejected; excluded from support status).**
@@ -755,7 +775,7 @@ public class Box { public static int Bad(int n) { while (n) n--; return n; } }
 
 ### classic for loops
 
-**Status: Partial.** Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists, `break` and `continue` are refused.
+**Status: Partial.** Requires one initialized scalar local (including `var`) or assignment, a `bool` condition and one assignment or increment/decrement update. The initializer is scoped to the loop. The condition runs before every iteration and the update follows the body. Missing clauses, comma lists,
 
 **Example 1: Accepted.**
 
@@ -815,6 +835,46 @@ public class Box { public static int Many(int n) { for (int i=0; i<n; i++, n--) 
 
 ```csharp
 public class Box { public static int Leak(int n) { for (int i=0; i<n; i++) { } return i; } }
+```
+
+<a id="feature-break-and-continue"></a>
+
+### break and continue
+
+**Status: Supported.** Transfers target the nearest while or classic for. Continue runs the for update exactly once before retesting. Break and return bypass the update. Assignment must hold on all paths reaching a read.
+
+**Example 1: Accepted.**
+
+```csharp
+public class Box { public static int F(int n) { for (int i=0; i<n; i++) { if (i==0) continue; break; } return n; } }
+```
+
+```rust
+pub fn f(n: i32) -> i32 {
+    {
+        let mut i: i32 = 0;
+        while i < n {
+            if i == 0 {
+                i = i32::wrapping_add(i, 1);
+                continue;
+            }
+            break;
+        }
+    }
+    return n;
+}
+```
+
+**Example 2: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int F() { break; return 0; } }
+```
+
+**Example 3: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int F() { continue; return 0; } }
 ```
 
 <a id="feature-other-loops"></a>

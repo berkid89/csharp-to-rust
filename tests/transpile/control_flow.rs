@@ -217,8 +217,8 @@ fn while_rejects_unproven_flow_and_unsupported_transfers() {
         ("while (n > 0) return n;", "does not return"),
         ("while (true) { return n; }", "does not return"),
         ("while (n) { n--; } return n;", "cannot use int where bool"),
-        ("while (n > 0) { break; } return n;", "break"),
-        ("while (n > 0) { n--; continue; } return n;", "continue"),
+        ("break; return n;", "break"),
+        ("continue; return n;", "continue"),
         ("do { n--; } while (n > 0); return n;", "loops"),
     ] {
         let source = format!("public class C {{ public static int F(int n) {{ {body} }} }}");
@@ -280,10 +280,41 @@ fn classic_for_rejects_invalid_flow_and_unsupported_headers() {
         "for (int i=0; ; i++) { } return n;",
         "for (int i=0; i<n;) i++; return n;",
         "for (int i=0; i<n; i+1) { } return n;",
-        "for (int i=0; i<n; i++) break; return n;",
-        "for (int i=0; i<n; i++) continue; return n;",
+        "int x; for (int i=0; i<n; i+=x) { if(i==1) continue; x=1; } return n;",
+        "int x; while(n>0) { x=1; break; } return x;",
+        "int x; while(n>0) { x=1; continue; } return x;",
+        "while(n>0) { break; }",
+        "while(n>0) { goto stop; } stop: return n;",
     ] {
         let source = format!("public class C {{ public static int F(int n) {{ {body} }} }}");
         assert!(super::transpile(&source).is_err(), "{body}");
     }
+}
+
+#[test]
+fn loop_jumps_preserve_update_order_and_assignment() {
+    let mut rust = String::new();
+    for method in [
+        "int Jump0() { int guard=0; int sum=0; for(int i=0; i<5 && guard<8; i+=1){guard+=1; if(i==1)continue; sum+=i;} return sum*10+guard; }",
+        "int Jump1() { int i=0; for(i=0;i<5;i+=1){if(i==2)break;} return i; }",
+        "int Jump2() { int sum=0; for(int i=0;i<3;i+=1){int j=0; while(j<3){j+=1;if(j==1)continue;if(j==3)break;sum+=1;}sum+=10;}return sum; }",
+        "int Early(int n) { for(int i=0;i<n;i+=1/i) { if(i==0) return i; break; } return -1; }",
+        "int Steps(int n) { int x; int i; for(i=0;i<n;i+=x){ if(i==0){int y=1; x=y; continue;} x=2; } return i; }",
+        "int Only(int n) { int i; for(i=0;i<n;i++) continue; return i; }",
+        "int Outer(int n) { int s=0; for(int i=0;i<n;i++){ for(int j=0;j<3;j++){ if(j==0) continue; s++; } if(i==0) continue; s+=10; } return s; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{method}: {e}")));
+    }
+    super::assert_runs(
+        "loop_jumps",
+        &rust,
+        r#"
+        assert_eq!((jump0(),jump1(),jump2()),(95,2,33));
+        assert_eq!((early(0),early(1)),(-1,0));
+        assert_eq!((steps(0),steps(4)),(0,5));
+        assert_eq!(only(4),4);
+        assert_eq!(outer(3),26);
+    "#,
+    );
 }

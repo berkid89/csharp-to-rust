@@ -58,7 +58,14 @@ struct Frame<'src> {
     nested_declarations: HashSet<&'src str>,
 }
 
+#[derive(Default)]
+pub(crate) struct LoopJumps<'src> {
+    pub(crate) breaks: Option<Flow<'src>>,
+    pub(crate) continues: Option<Flow<'src>>,
+}
+
 pub(crate) struct Scope<'src> {
+    pub(crate) loops: Vec<LoopJumps<'src>>,
     frames: Vec<Frame<'src>>,
 }
 
@@ -66,6 +73,7 @@ impl<'src> Scope<'src> {
     pub(crate) fn new() -> Self {
         Self {
             frames: vec![Frame::default()],
+            loops: Vec::new(),
         }
     }
 
@@ -127,6 +135,13 @@ impl<'src> Scope<'src> {
         for binding in &block.bindings {
             flow.assigned.remove(binding.csharp_name);
             flow.maybe.remove(binding.csharp_name);
+            // Jump paths leave the same lexical scope as normal fallthrough.
+            if let Some(target) = self.loops.last_mut() {
+                for path in target.breaks.iter_mut().chain(&mut target.continues) {
+                    path.assigned.remove(binding.csharp_name);
+                    path.maybe.remove(binding.csharp_name);
+                }
+            }
         }
         let enclosing = self
             .frames
@@ -148,7 +163,7 @@ impl<'src> Scope<'src> {
 
 /// Definite assignment at one point in the method.
 ///
-/// `reachable` is false after `return`. A constant such as `true` does not make
+/// `reachable` is false after a return or loop jump. A constant such as `true` does not make
 /// the other branch unreachable: generated Rust checks initialization without
 /// folding those conditions. `maybe` holds locals assigned on some paths only.
 #[derive(Clone)]
@@ -277,6 +292,25 @@ pub(crate) fn check_statement<'src>(
             Ok(Statement::Return(coerce(checked.expr, return_type, value)?))
         }
         "local_declaration_statement" => check_local(node, source, scope, flow, needs_mut),
+        "break_statement" | "continue_statement" => {
+            let target = scope
+                .loops
+                .last_mut()
+                .ok_or_else(|| format!("{} outside a loop at {}", node.kind(), location(node)))?;
+            let (paths, statement) = if node.kind() == "break_statement" {
+                (&mut target.breaks, Statement::Break)
+            } else {
+                (&mut target.continues, Statement::Continue)
+            };
+            if flow.reachable {
+                *paths = Some(match paths.take() {
+                    Some(previous) => join(&previous, flow),
+                    None => flow.clone(),
+                });
+                flow.reachable = false;
+            }
+            Ok(statement)
+        }
         "while_statement" => check_loop(node, None, source, scope, return_type, flow, needs_mut),
         "for_statement" => check_for(node, source, scope, return_type, flow, needs_mut),
         "if_statement" => check_if(node, source, scope, return_type, flow, needs_mut),

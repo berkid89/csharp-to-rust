@@ -92,7 +92,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with 71 standard tests, 5 doctests, Roslyn comparisons, CLI output compiled with warnings denied, formatting, lint and generated docs. Requires one initialized scalar local or assignment, a boolean condition and one assignment or increment/decrement update. Lowered to scoped block and while IR. No omitted clauses, comma lists, loop transfers, `foreach` or `do`.
   - Scope initializer correctly, lower to a loop preserving initializer, condition, body, increment order. Support a narrow documented `for` shape first; no `foreach`, `do`, `break` or `continue` in this ticket.
   - Acceptance: zero/many iterations, scope leakage, counter updates, nested loops and unsupported forms tested. Do not rely on Rust ranges where C# bounds can change during execution.
-- [ ] **CS2RS-015 · P1 · M · Depends: 013, 014 — Add `break` and `continue`**
+- [x] **CS2RS-015 · P1 · M · Depends: 013, 014 — Add `break` and `continue`**
   - Track exits by loop target and merge flow conservatively; `for` continue must execute increment before checking the next condition. Preserve nested loop semantics and valid return paths.
   - Acceptance: nested loops, early break, skipped iteration, zero iterations and invalid out-of-loop statements tested; reject unclear definite-assignment cases. Add `do/while` later as separate ticket.
 
