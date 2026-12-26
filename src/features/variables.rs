@@ -301,32 +301,6 @@ pub(crate) fn require_assigned(flow: &Flow<'_>, name: &str, node: Node) -> Resul
         ))
     }
 }
-pub(crate) fn apply_mutability(statement: &mut Statement, needs_mut: &HashSet<String>) {
-    match statement {
-        Statement::Let(locals) => {
-            for local in locals {
-                local.mutable = needs_mut.contains(&local.name);
-            }
-        }
-        Statement::Block(statements) => {
-            for statement in statements {
-                apply_mutability(statement, needs_mut);
-            }
-        }
-        Statement::If {
-            consequence,
-            alternative,
-            ..
-        } => {
-            apply_mutability(consequence, needs_mut);
-            if let Some(alternative) = alternative {
-                apply_mutability(alternative, needs_mut);
-            }
-        }
-        Statement::Return(_) | Statement::Expression(_) => {}
-    }
-}
-
 pub(crate) fn emit_let(locals: &[Local], out: &mut String, depth: usize) {
     for local in locals {
         indent(out, depth);
@@ -455,7 +429,7 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "definite assignment",
-        "A read is allowed only when every reachable path assigns the variable first. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment.",
+        "A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment.",
         &[],
         &[
             accept(
@@ -463,6 +437,9 @@ pub(crate) const ROWS: &[Feature] = &[
             ),
             reject(
                 "public class Box { public static int Pick() { int count; if (true) { count = 2; } return count; } }",
+            ),
+            invalid(
+                "public class C { public static int F() { { int x = 1; } { int x; return x; } } }",
             ),
             invalid("public class Box { public static int Read() { int count; return count; } }"),
         ],

@@ -11,7 +11,6 @@ use crate::check::{
 use crate::features::attributes::method_attributes;
 use crate::features::names::rust_name;
 use crate::features::types::{expect_type, map_type};
-use crate::features::variables::apply_mutability;
 use crate::ir::{Method, Parameter, Statement};
 
 pub(crate) fn single_class(root: Node) -> Result<Node, String> {
@@ -140,7 +139,7 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
     let body = method_body(method)?;
     let mut needs_mut = HashSet::new();
     let mut flow = Flow::with_parameters(&scope);
-    let mut statements = if body.kind() == "arrow_expression_clause" {
+    let statements = if body.kind() == "arrow_expression_clause" {
         check_expression_body(body, source, &scope, &mut needs_mut, return_type)?
     } else {
         let statements = check_statements(
@@ -161,9 +160,6 @@ pub(crate) fn check_method(method: Node, source: &str) -> Result<Method, String>
     };
     for parameter in &mut parameters {
         parameter.mutable = needs_mut.contains(&parameter.rust_name);
-    }
-    for statement in &mut statements {
-        apply_mutability(statement, &needs_mut);
     }
 
     Ok(Method {

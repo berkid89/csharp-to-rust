@@ -37,7 +37,7 @@ Tracked features: **12 supported**, **4 partial**, **27 unsupported**. These are
 | [strings](#feature-strings) | Unsupported | The `string` type is refused. |
 | [collections](#feature-collections) | Unsupported | A constructed collection type such as `List<int>` is refused. |
 | [locals](#feature-locals) | Supported | A local has an explicit primitive type. The initializer is optional. |
-| [definite assignment](#feature-definite-assignment) | Partial | A read is allowed only when every reachable path assigns the variable first. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment. |
+| [definite assignment](#feature-definite-assignment) | Partial | A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment. |
 | [assignment](#feature-assignment) | Partial | Plain `=` to a parameter or local is supported. Compound assignment such as `+=` is refused. |
 | [increment and decrement](#feature-increment-and-decrement) | Supported | Prefix and postfix `++` and `--` on a parameter or local. |
 | [if / else / blocks](#feature-if-else-blocks) | Supported | Includes nested blocks and a return inside a branch. |
@@ -417,7 +417,7 @@ pub fn sum(a: f32, weight: f32) -> f32 {
 
 ### definite assignment
 
-**Status: Partial.** A read is allowed only when every reachable path assigns the variable first. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment.
+**Status: Partial.** A read is allowed only when every reachable path assigns the variable first. Sibling blocks track same-named locals independently. Checks follow branches, returns, and short-circuit operators; constant conditions and repeated-condition correlations do not prove assignment.
 
 **Example 1: Accepted.**
 
@@ -444,6 +444,12 @@ public class Box { public static int Pick() { int count; if (true) { count = 2; 
 ```
 
 **Example 3: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class C { public static int F() { { int x = 1; } { int x; return x; } } }
+```
+
+**Example 4: Invalid (rejected; excluded from support status).**
 
 ```csharp
 public class Box { public static int Read() { int count; return count; } }

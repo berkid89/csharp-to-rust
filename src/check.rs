@@ -116,10 +116,18 @@ impl<'src> Scope<'src> {
         Ok(rust_name)
     }
 
-    pub(crate) fn in_block<T>(&mut self, check: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn in_block<T>(
+        &mut self,
+        flow: &mut Flow<'src>,
+        check: impl FnOnce(&mut Self, &mut Flow<'src>) -> T,
+    ) -> T {
         self.frames.push(Frame::default());
-        let result = check(self);
+        let result = check(self, flow);
         let block = self.frames.pop().expect("scope has a block");
+        for binding in &block.bindings {
+            flow.assigned.remove(binding.csharp_name);
+            flow.maybe.remove(binding.csharp_name);
+        }
         let enclosing = self
             .frames
             .last_mut()
@@ -240,6 +248,14 @@ pub(crate) fn check_statements<'src>(
             needs_mut,
         )?);
     }
+    // Consume only this block's declarations. Outer writes belong to the enclosing scope.
+    for statement in &mut statements {
+        if let Statement::Let(locals) = statement {
+            for local in locals {
+                local.mutable = needs_mut.remove(&local.name);
+            }
+        }
+    }
     Ok(statements)
 }
 
@@ -264,7 +280,7 @@ pub(crate) fn check_statement<'src>(
         "local_declaration_statement" => check_local(node, source, scope, flow, needs_mut),
         "if_statement" => check_if(node, source, scope, return_type, flow, needs_mut),
         "block" => {
-            let statements = scope.in_block(|scope| {
+            let statements = scope.in_block(flow, |scope, flow| {
                 check_statements(node, source, scope, return_type, flow, needs_mut)
             })?;
             Ok(Statement::Block(statements))

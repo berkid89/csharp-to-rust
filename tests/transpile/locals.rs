@@ -248,3 +248,47 @@ fn rejects_unassigned_reads_and_unsupported_updates() {
         assert!(error.contains(message), "{body}: {error}");
     }
 }
+
+#[test]
+fn sibling_locals_do_not_inherit_assignment() {
+    let error = super::transpile(
+        "public class C { public static int F() { { int x = 1; } { int x; return x; } } }",
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("local 'x' is read before it is assigned"),
+        "{error}"
+    );
+}
+
+#[test]
+fn nested_writes_preserve_outer_bindings_and_isolate_siblings() {
+    let rust = super::transpile(
+        r#"
+        public class C {
+            public static int F(bool flag, int n) {
+                int sum = 0;
+                { int x = 1; x = 2; sum = x; n = n + 1; }
+                { int x; if (flag) { x = 3; } else { x = 4; } sum = sum + x; }
+                return sum + n;
+            }
+        }
+    "#,
+    )
+    .unwrap();
+    assert_eq!(rust.matches("let mut x:").count(), 1, "{rust}");
+    assert!(rust.contains("let x: i32;"), "{rust}");
+    super::assert_runs(
+        "nested_writes",
+        &rust,
+        "assert_eq!(f(true, 0), 6); assert_eq!(f(false, 0), 7);",
+    );
+}
+
+#[test]
+fn partial_assignment_does_not_make_a_sibling_mutable() {
+    let rust = super::transpile(
+        "public class C { public static int F(bool flag) { { int x; if (flag) { x = 1; } } { int x; x = 2; return x; } } }",
+    ).unwrap();
+    assert!(!rust.contains("let mut x:"), "{rust}");
+}

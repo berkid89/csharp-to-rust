@@ -1,0 +1,122 @@
+# csharp-to-rust (cs2rs) — development backlog
+
+**Baseline:** `main` at [`b5d036f`](https://github.com/berkid89/csharp-to-rust/commit/b5d036f3f3ebf94fe4f375882f85aacd58cd8a90), 2026-12-08; crate v0.1.2. Reviewed 2026-12-26.
+
+**Goal:** grow a general-purpose, conservative C# → Rust transpiler and its checked IR incrementally. Keep it usable by downstream tools such as GPUSharp, but keep CUDA/GPU-specific behavior out of this crate.
+
+## Current state
+
+- One class containing one public static method; scalar `int`, `float`, `double`, `bool`; expression-bodied and block-bodied methods; locals, plain assignments, updates, branches, arithmetic/comparisons and short-circuit boolean operators.
+- Library and CLI already exist, plus a public read-only typed IR (`analyze_method`, `emit_rust`) and generated feature inventory (12 supported, 4 partial, 27 unsupported rows). These counts are not language coverage.
+- Existing tests compile/run selected emitted Rust via `rustc`; feature inventory checks accepted/rejected examples. CI runs formatting, lint, tests, documentation and packaging on Linux pushes to main.
+- Repository has no visible open issues or PRs at review time. The review was against public `main`, not unsaved local changes. Rust was not installed on the review computer, so suspected bugs below need reproduction before implementation; no tests were run for this planning pass.
+
+## How to use this backlog with Codex
+
+- `[ ]` = pending, `[x]` = done. Pick the highest-priority pending task with the lowest ID whose dependencies are complete. **Ready** means none; **Depends** becomes ready after its listed prerequisites verify. Do not pick design-first/P3 items without review; only one task per run. `S` = small localized change; `M` = moderate multi-module change; `L` = split into separate tickets before coding. These are complexity labels, not quota estimates.
+- P0 = correctness/test guardrails; P1 = next usable scalar release; P2 = larger programs; P3 = directional research (not queued for automatic implementation).
+- Confirm the checkout, current branch and existing changes; inspect `AGENTS.md` if present. Recheck the baseline/feature inventory; if work is already implemented, verify it before updating status. Keep unrelated code unchanged; do not edit generated docs by hand.
+- Work in a dedicated branch/worktree, add a focused regression test first where possible, and keep PRs small. Never push main, publish, tag or change package credentials automatically. Keep runtime behavior, source language evaluation order and existing public APIs intact unless explicitly approved.
+- Mark an item done only after its acceptance criteria and test gates pass; record tests, commit/branch reference and any remaining limitations beneath the item. If a prospective bug is not reproducible, document the evidence rather than making speculative changes. Stop after one ticket; an external controller may check the actual 5-hour and weekly quota before starting the next. Use a reserve and fail closed on unknown limits; do not assume task count maps to quota.
+
+### Definition of done (all implementation tickets)
+
+1. Add accepted, invalid and/or unsupported tests as applicable in `tests/transpile/` and IR tests for new public nodes. Verify accepted output compiles and, for behavioral features, runs with expected results; test relevant negative cases. Do not silently translate unsupported C# into plausible but incorrect Rust.
+2. Update relevant feature rows and examples in `src/features/`; regenerate `docs/features.md` using the project's generator. Keep the public IR read-only/checked and the CLI thin.
+3. Run and report these gates (no release/publish):
+
+```sh
+cargo fmt --check
+cargo run --locked --example feature_docs -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo test --locked --doc
+```
+
+Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking if needed. If toolchains/dependencies are missing, record the blocker; do not mark done without verification.
+
+## Milestone A — correctness before expansion
+
+- [x] **CS2RS-001 · P0 · S · Done — Fix scope leakage in definite assignment**
+  - Evidence: `src/check.rs` tracks assignment by C# name; `Scope::in_block` exits without removing flow entries; `check_declarator` does not clear assignment on an uninitialized sibling binding. Confirmed and fixed false acceptance: `public class C { public static int F() { { int x = 1; } { int x; return x; } } }`.
+  - Acceptance: first reproduce and add a negative test. If confirmed, the method must return an error (not emit uncompilable Rust). Valid sibling bindings, nested references to outer variables and assignment on both branches must still compile/run. Prevent mutability facts leaking between distinct resolved bindings; introduce stable binding identity only if needed for the fix. Add regressions for same-name sibling declarations and branch scopes.
+- [ ] **CS2RS-002 · P0 · S · Ready — Exercise integer constant edge cases**
+  - Inspect `src/features/literals.rs`, `operators.rs` and `tests/transpile/literals.rs`. Establish Roslyn/C# behavior for decimal `int.MinValue` spelling versus hexadecimal/binary literals and invalid suffix/range cases. Suspected edge: `-0x80000000` may be incorrectly treated as an int literal. Explicitly reject any source that requires a type outside the supported subset; also test nested constant overflow and division by zero.
+  - Acceptance: accepted constants agree with C# and emitted Rust compiles; invalid/unsupported forms yield errors. Preserve runtime wrapping and existing integer division behavior.
+- [ ] **CS2RS-003 · P0 · S · Ready — Validate floating literal edge cases**
+  - `check_real` currently preserves text with little validation. Test `.5f`, `1e-3F`, digit separators, suffixed integer-looking floats, exponent overflow/underflow and negative zero. Check the C# reference compiler when available; reject valid forms outside the subset rather than inventing values.
+  - Acceptance: emitted Rust compiles and finite values/signs match C#; out-of-range or Rust-inexpressible inputs are either correctly normalized or explicitly refused. Keep `m/M` decimal refusal.
+- [ ] **CS2RS-004 · P0 · M · Ready — Add .NET/Rust differential conformance tests**
+  - Extend, don't replace, the existing Rust compile/run helpers in `tests/transpile/main.rs`. Add a small opt-in test suite or script using a local .NET SDK and `rustc`, with deterministic fixture methods and no network at runtime.
+  - Acceptance: compare results for integer wrap boundaries, safe integer division, bool short-circuit side effects, prefix/postfix order, float/f64 values (explicit NaN/Inf/signed-zero policy) and if/local behavior. Compare invalid examples against C# compilation when applicable. Return meaningful failures; document invocation and tool requirements. Default Rust-only tests must still work without .NET. Do not equate Rust panics with full catchable C# exception semantics.
+- [ ] **CS2RS-005 · P0 · S · Ready — Run CI before merge and on Windows**
+  - `.github/workflows/ci.yml` currently runs on main pushes only. Add `pull_request` for main and a Windows smoke/test job alongside Linux; keep artifact names unique and publish workflow independent. Validate the documented Rust 1.88 minimum (separate job or documented check) without updating dependencies unnecessarily.
+  - Acceptance: CI YAML and commands validate; Rust tests and CLI smoke pass on both hosts, feature-doc check runs, and no PR workflow can publish or request release credentials. Document any OS/toolchain limits.
+
+## Milestone B — practical scalar methods (next release candidate)
+
+- [ ] **CS2RS-006 · P1 · S · Ready — Add remainder `%` for existing numeric types**
+  - Extend operator checking, typed IR, emission and inventory. Test negative operands, zero divisor, integer MIN/-1 semantics and constant-folded cases against C#; use explicit Rust operation/lowering as needed, not a blind token substitution. Float `%` only if semantics are verified.
+  - Acceptance: supported examples test behavior with overflow checks on and off where relevant; invalid bool/mixed-type operands rejected.
+- [ ] **CS2RS-007 · P1 · M · Ready — Add bitwise operators and shifts for int**
+  - Support `&`, `|`, `^`, `~`, `<<`, `>>`, with boolean non-short-circuit operators in a separate follow-up if necessary. C# masks shift counts; preserve arithmetic right shift and evaluation order. Explicitly decide whether `>>>` stays unsupported.
+  - Acceptance: negative/large shift counts, sign bits, side-effect order, constants and type errors tested. Inventory states exact supported operators; no unsigned expansion in this ticket.
+- [ ] **CS2RS-008 · P1 · M · Depends: 001, 006 — Add compound assignment for supported arithmetic**
+  - Add `+=`, `-=`, `*=`, `/=`, `%=` for existing matching scalar types targeting resolved parameters/locals only. Preserve C# value result, one target evaluation, left-to-right RHS side effects and mutability; reject narrowing or mixed-type forms until conversions are implemented.
+  - Acceptance: compile/run statement and expression usages, nested RHS assignment and wrap/division cases; refuse unassigned/invalid targets and nonmatching types. Add typed IR coverage.
+- [ ] **CS2RS-009 · P1 · M · Depends: 001 — Add same-type conditional expressions `?:`**
+  - Type-check bool condition and matching primitive arms; emit Rust `if` expression; carry separate true/false assignment states through checked flow and evaluate only the selected arm.
+  - Acceptance: nested ternaries, short-circuit side effects, branch assignments and invalid condition/type mismatches tested; mixed-type arms remain rejected.
+- [ ] **CS2RS-010 · P1 · S · Ready — Add inferred `var` locals**
+  - Support `var` with exactly one initializer of an existing supported type, using checked expression type. Reject missing initializer, multiple declarators, null/unsupported inference and malformed syntax.
+  - Acceptance: all four supported scalar types, mutation and invalid shapes tested; existing explicit local rules unchanged.
+- [ ] **CS2RS-011 · P1 · M · Ready — Support safe implicit numeric widening**
+  - Implement typed conversion IR/coercion at return, local initialization, assignment and mixed numeric binary operators for `int → float/double` and `float → double`. Keep narrowing, bool conversions, `decimal` and checked/unchecked contexts explicitly out of scope.
+  - Acceptance: operator promotion and assignment examples agree with C#; rounding around `2^24`, mixed comparisons and rejected narrowing tested. Validate existing typed IR consumers; document new conversion node.
+- [ ] **CS2RS-012 · P1 · M · Depends: 011 — Support conservative explicit numeric casts**
+  - Initially support conversions with unambiguous semantics (identity and verified widening, plus selected narrowing only where C# semantics are specified and faithfully represented). Design/reject overflow, NaN, infinity, checked/unchecked behavior explicitly; do not substitute Rust saturation for C# semantics by default.
+  - Acceptance: exact per-conversion supported/unsupported matrix, boundary tests and IR representation; if uncertain narrowing remains refused with useful diagnostics.
+- [ ] **CS2RS-013 · P1 · M · Depends: 001 — Add `while` loops (no break/continue initially)**
+  - Implement typed IR and emission for precondition loop with conservative flow. Validate condition type, zero iterations, assignments through loop body and repeated mutability. Reject non-provable initialization/return paths and unsupported control transfers.
+  - Acceptance: counter/sum loops and condition side effects run; reading a local only assigned in the loop remains rejected unless safe; invalid condition/loop forms rejected. Do not mark all loop forms supported.
+- [ ] **CS2RS-014 · P1 · M · Depends: 013, 008 — Add classic `for` loops**
+  - Scope initializer correctly, lower to a loop preserving initializer, condition, body, increment order. Support a narrow documented `for` shape first; no `foreach`, `do`, `break` or `continue` in this ticket.
+  - Acceptance: zero/many iterations, scope leakage, counter updates, nested loops and unsupported forms tested. Do not rely on Rust ranges where C# bounds can change during execution.
+- [ ] **CS2RS-015 · P1 · M · Depends: 013, 014 — Add `break` and `continue`**
+  - Track exits by loop target and merge flow conservatively; `for` continue must execute increment before checking the next condition. Preserve nested loop semantics and valid return paths.
+  - Acceptance: nested loops, early break, skipped iteration, zero iterations and invalid out-of-loop statements tested; reject unclear definite-assignment cases. Add `do/while` later as separate ticket.
+
+## Milestone C — larger programs / public API design
+
+- [ ] **CS2RS-016 · P2 · M · Depends: 001 — Support `void` return methods**
+  - Decide compatible public return-type representation: unit as a return type, not a valid scalar parameter/local. Support bare `return;` and fallthrough; refuse value returns. Keep old typed API behavior for existing scalar methods; document and isolate any unavoidable 0.x breaking API change before implementation.
+  - Acceptance: early return/fallthrough and side effects compile/run; invalid return values and void locals/parameters rejected. Test IR/metadata and downstream API compatibility.
+- [ ] **CS2RS-017 · P2 · M · Ready — Structured diagnostics with source ranges**
+  - Add additive diagnostic data to `Error` (category, optional source span, feature identifier) without parsing existing human messages or breaking `Display`/`message`. Start with syntax errors, unsupported nodes and type errors; clearly document byte versus character columns.
+  - Acceptance: stable categories and spans, CLI user-facing errors and nonzero status; legacy display API still works. Add tests for multiline and UTF-8 inputs; no full parser rewrite.
+- [ ] **CS2RS-018 · P2 · M · Depends: 016 — Analyze multiple static methods**
+  - Introduce an additive checked class/program IR and `analyze_program`/`emit_program` style API, preserving single-method entry points. First accept multiple distinct public static scalar methods without calls, collect signatures and deterministic Rust names; reject overloads and unsupported class members initially.
+  - Acceptance: two+ emitted functions compile, source order/name collision behavior documented, metadata preserved, invalid signatures and existing single-method contract tested.
+- [ ] **CS2RS-019 · P2 · M · Depends: 018, 011 — Support same-class static method calls**
+  - Resolve calls from the signature table, check arity and argument types; preserve evaluation order, permit only explicitly supported calls. Reject overloads, external calls, instance calls, and recursion unless intentionally designed and tested.
+  - Acceptance: calls before/after declaration, name collision handling, nested calls and wrong signatures compile/run or reject correctly. Defer `System.Math` mapping to follow-on issue.
+- [ ] **CS2RS-020 · P2 · L · Design first — Arrays, indexing and `.Length`**
+  - Design checked array type and ownership/aliasing strategy; C# arrays are mutable references with observable aliasing and bounds exceptions, not automatically interchangeable with Rust `Vec`/slices. Split initial limited read-only parameter/index/length support from allocation, writes, mutation/aliasing and multidimensional arrays. Do not change GPUSharp ABI here.
+  - Acceptance for design: documented supported subset, rejected cases and type/API/ownership plan with examples and test strategy. Only queue implementation slices after review of those decisions.
+
+## Later / not ready for autonomous implementation
+
+- [ ] **CS2RS-021 · P3 · L — Expand scalar types**: prioritize `uint`, `long`, `ulong`; split literal typing, operator promotion and casts per type. `byte`, `short`, `char`, `decimal` each have separate semantics. No bulk type mapping.
+- [ ] **CS2RS-022 · P3 · L — Namespaces, multiple classes, multiple files and using directives**: design symbol resolution and Rust module layout incrementally, with collision/visibility tests; no fake import support.
+- [ ] **CS2RS-023 · P3 · L — String, reference/nullability and enum semantics**: plan individually; avoid pretending Rust ownership and C# identity/UTF-16/nullability are the same.
+- [ ] **CS2RS-024 · P3 · L — Classes, fields/properties, constructors, generics and interfaces**: explicit design milestones, not one implementation ticket. Keep OO, LINQ, async and full exception semantics out of the near-term queue.
+
+## Recommended first run
+
+Use CS2RS-001. It is a bounded semantic-correctness issue inferred from actual code; even if disproved, a regression test and explanation are useful. Then work through the P0 guardrails before expanding the language. Suggested first scalar milestone: `%`, bitwise operations, `?:`, compound assignment, `var`, widening and classic loops. Do not tie an automatic release to completion of a checklist.
+
+**Codex prompt:**
+
+> Read `BACKLOG.md` and repository instructions. Reconcile the backlog with the current checkout. Pick exactly one highest-priority task eligible under the readiness and dependency rules above. Work on an isolated branch/worktree, reproduce any suspected defect, implement only that task, add focused behavioral and negative tests, regenerate feature documentation where applicable, and run the definition-of-done checks. Record the outcome and remaining limitations in `BACKLOG.md`. Stop when the task is complete or genuinely blocked. Do not publish, tag, push main or start another task.
+
+Source: [public repository](https://github.com/berkid89/csharp-to-rust), [feature inventory](https://github.com/berkid89/csharp-to-rust/blob/b5d036f3f3ebf94fe4f375882f85aacd58cd8a90/docs/features.md), [CI](https://github.com/berkid89/csharp-to-rust/blob/b5d036f3f3ebf94fe4f375882f85aacd58cd8a90/.github/workflows/ci.yml).
