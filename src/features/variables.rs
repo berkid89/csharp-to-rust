@@ -223,10 +223,7 @@ pub(crate) fn check_update<'src>(
         (false, false) => UpdateOp::PostDecrement,
     };
     Ok(Checked::value(
-        Expr {
-            kind: ExprKind::Update(operator, rust_name),
-            ty,
-        },
+        Expr::new(ty, ExprKind::Update(operator, rust_name)),
         flow,
     ))
 }
@@ -281,23 +278,14 @@ pub(crate) fn check_assignment<'src>(
         binary_type(op, token, ty, value.expr.ty, operator)?;
         // A resolved name has no address side effects. Binary evaluation copies
         // its old value before the RHS can write it, then Assign stores the result.
-        let old = Expr {
-            kind: ExprKind::Name(rust_name.clone()),
-            ty,
-        };
+        let old = Expr::new(ty, ExprKind::Name(rust_name.clone()));
         let rhs = if matches!(value.expr.kind, ExprKind::Binary(..)) {
             // Preserve RHS precedence and floating-point association.
-            Expr {
-                kind: ExprKind::Group(Box::new(value.expr)),
-                ty,
-            }
+            Expr::new(ty, ExprKind::Group(Box::new(value.expr)))
         } else {
             value.expr
         };
-        Expr {
-            kind: ExprKind::Binary(op, Box::new(old), Box::new(rhs)),
-            ty,
-        }
+        Expr::new(ty, ExprKind::Binary(op, Box::new(old), Box::new(rhs)))
     } else {
         coerce(value.expr, ty, right)?
     };
@@ -307,10 +295,7 @@ pub(crate) fn check_assignment<'src>(
     // not keep separate true and false states. Emitting `{ target = value; target }`
     // would hide those states from Rust's initializer check.
     Ok(Checked::value(
-        Expr {
-            kind: ExprKind::Assign(rust_name, Box::new(stored)),
-            ty,
-        },
+        Expr::new(ty, ExprKind::Assign(rust_name, Box::new(stored))),
         after,
     ))
 }

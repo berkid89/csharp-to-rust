@@ -96,13 +96,13 @@ pub(crate) fn check_call<'src>(
     scope.record_call(name);
     scope.calls.targets.borrow_mut().insert(target.index);
     Ok(Checked::value(
-        Expr {
-            ty: target.result,
-            kind: ExprKind::Call {
+        Expr::new(
+            target.result,
+            ExprKind::Call {
                 function: target.rust_name.clone(),
                 arguments,
             },
-        },
+        ),
         flow,
     ))
 }

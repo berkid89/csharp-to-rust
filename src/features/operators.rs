@@ -146,10 +146,10 @@ pub(crate) fn check_binary<'src>(
     }
 
     Ok(Checked {
-        expr: Expr {
-            kind: ExprKind::Binary(operator, Box::new(left.expr), Box::new(right.expr)),
+        expr: Expr::new(
             ty,
-        },
+            ExprKind::Binary(operator, Box::new(left.expr), Box::new(right.expr)),
+        ),
         when_true,
         when_false,
     })
@@ -251,10 +251,10 @@ pub(crate) fn check_prefix_operator<'src>(
         }
         UnaryOp::Not if operand.expr.ty == PrimitiveType::Bool => {
             return Ok(Checked {
-                expr: Expr {
-                    ty: operand.expr.ty,
-                    kind: ExprKind::Unary(operator, Box::new(operand.expr)),
-                },
+                expr: Expr::new(
+                    operand.expr.ty,
+                    ExprKind::Unary(operator, Box::new(operand.expr)),
+                ),
                 when_true: operand.when_false,
                 when_false: operand.when_true,
             });
@@ -272,10 +272,10 @@ pub(crate) fn check_prefix_operator<'src>(
     }
     let after = operand.after();
     Ok(Checked::value(
-        Expr {
-            ty: operand.expr.ty,
-            kind: ExprKind::Unary(operator, Box::new(operand.expr)),
-        },
+        Expr::new(
+            operand.expr.ty,
+            ExprKind::Unary(operator, Box::new(operand.expr)),
+        ),
         after,
     ))
 }

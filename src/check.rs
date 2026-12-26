@@ -1,4 +1,6 @@
 use crate::Error;
+use crate::ir::{Access, Accessor};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use super::PrimitiveType;
@@ -86,6 +88,8 @@ pub(crate) struct ArrayBinding {
 }
 
 pub(crate) struct Scope<'src> {
+    pub(crate) composition: Cell<bool>,
+    pub(crate) accessors: RefCell<Vec<Accessor>>,
     arrays: HashMap<&'src str, ArrayBinding>,
     pub(crate) calls: Calls,
     pub(crate) loops: Vec<LoopJumps<'src>>,
@@ -95,6 +99,8 @@ pub(crate) struct Scope<'src> {
 impl<'src> Scope<'src> {
     pub(crate) fn new() -> Self {
         Self {
+            composition: Cell::new(false),
+            accessors: RefCell::default(),
             arrays: HashMap::new(),
             frames: vec![Frame::default()],
             loops: Vec::new(),
@@ -108,13 +114,33 @@ impl<'src> Scope<'src> {
 
     fn unique_name(&self, base: String) -> String {
         crate::features::names::unique_name(base, |candidate| {
-            self.arrays.values().any(|a| a.rust_name == candidate)
+            self.accessors.borrow().iter().any(|a| a.name == candidate)
+                || self.arrays.values().any(|a| a.rust_name == candidate)
                 || self
                     .frames
                     .iter()
                     .flat_map(|f| &f.bindings)
                     .any(|b| b.rust_name == candidate)
         })
+    }
+
+    // Each operation on a given receiver shares a single method-level binding.
+    pub(crate) fn accessor_name(&self, access: Access, result: PrimitiveType) -> String {
+        if let Some(existing) = self.accessors.borrow().iter().find(|a| a.access == access) {
+            debug_assert_eq!(existing.result, result);
+            return existing.name.clone();
+        }
+        let base = match access {
+            Access::Length(_) => "length",
+            Access::Index(_) => "read",
+        };
+        let name = self.unique_name(base.to_owned());
+        self.accessors.borrow_mut().push(Accessor {
+            access,
+            result,
+            name: name.clone(),
+        });
+        name
     }
 
     /// Preserve parameter diagnostic order: duplicate name, Rust spelling, then type.
@@ -447,10 +473,7 @@ pub(crate) fn check_expression<'src>(
                 .lookup(written)
                 .ok_or_else(|| unknown_name(written, node))?;
             require_assigned(&flow, binding.csharp_name, node)?;
-            let expr = Expr {
-                kind: ExprKind::Name(binding.rust_name.clone()),
-                ty: binding.ty,
-            };
+            let expr = Expr::new(binding.ty, ExprKind::Name(binding.rust_name.clone()));
             Ok(Checked::value(expr, flow))
         }
         "parenthesized_expression" => {
@@ -462,10 +485,7 @@ pub(crate) fn check_expression<'src>(
                 needs_mut,
             )?;
             Ok(Checked {
-                expr: Expr {
-                    ty: inner.expr.ty,
-                    kind: ExprKind::Group(Box::new(inner.expr)),
-                },
+                expr: Expr::new(inner.expr.ty, ExprKind::Group(Box::new(inner.expr))),
                 when_true: inner.when_true,
                 when_false: inner.when_false,
             })
@@ -483,6 +503,9 @@ pub(crate) fn check_expression<'src>(
             Ok(Checked::value(numeric_cast(operand.expr, ty, node)?, after))
         }
         "invocation_expression" => check_call(node, source, scope, flow, needs_mut, false),
+        "member_access_expression" | "element_access_expression" if scope.composition.get() => {
+            crate::features::arrays::check_operand(node, source, scope, flow, needs_mut)
+        }
         "conditional_expression" => check_conditional(node, source, scope, flow, needs_mut),
         "binary_expression" => check_binary(node, source, scope, flow, needs_mut),
         "prefix_unary_expression" => check_prefix(node, source, scope, flow, needs_mut),
@@ -491,10 +514,10 @@ pub(crate) fn check_expression<'src>(
         "integer_literal" => Ok(Checked::value(check_integer(node, source, false)?, flow)),
         "real_literal" => Ok(Checked::value(check_real(node, source)?, flow)),
         "boolean_literal" => Ok(Checked::value(
-            Expr {
-                kind: ExprKind::Bool(node_text(node, source) == "true"),
-                ty: PrimitiveType::Bool,
-            },
+            Expr::new(
+                PrimitiveType::Bool,
+                ExprKind::Bool(node_text(node, source) == "true"),
+            ),
             flow,
         )),
         other => Err(unsupported_expression(other, node)),

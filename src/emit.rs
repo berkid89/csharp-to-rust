@@ -111,7 +111,9 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
             arguments,
         } => {
             // Module qualification prevents shadowing by snake_case bindings.
-            out.push_str("self::");
+            if !matches!(expr.access, Some(crate::ir::Access::Index(_))) {
+                out.push_str("self::");
+            }
             out.push_str(function);
             out.push('(');
             for (i, arg) in arguments.iter().enumerate() {

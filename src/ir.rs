@@ -212,9 +212,22 @@ impl Statement {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    Length(usize),
+    Index(usize),
+}
+
+pub(crate) struct Accessor {
+    pub(crate) access: Access,
+    pub(crate) name: String,
+    pub(crate) result: PrimitiveType,
+}
+
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
 pub struct Expr {
+    pub(crate) access: Option<Access>,
     pub(crate) kind: ExprKind,
     pub(crate) ty: PrimitiveType,
 }
@@ -230,11 +243,16 @@ impl Expr {
         self.ty
     }
 
-    pub(crate) fn integer(value: i32) -> Self {
+    pub(crate) fn new(ty: PrimitiveType, kind: ExprKind) -> Self {
         Self {
-            kind: ExprKind::Integer(value),
-            ty: PrimitiveType::I32,
+            ty,
+            kind,
+            access: None,
         }
+    }
+
+    pub(crate) fn integer(value: i32) -> Self {
+        Self::new(PrimitiveType::I32, ExprKind::Integer(value))
     }
 
     // A conditional is constant only if the condition and both arms are constant.

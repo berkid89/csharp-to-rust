@@ -71,10 +71,7 @@ pub(crate) fn check_real(node: Node, source: &str) -> Result<Expr, String> {
             location(node)
         ));
     }
-    Ok(Expr {
-        kind: ExprKind::Real(number.to_owned()),
-        ty,
-    })
+    Ok(Expr::new(ty, ExprKind::Real(number.to_owned())))
 }
 
 pub(crate) fn emit_integer(value: i32, out: &mut String) {

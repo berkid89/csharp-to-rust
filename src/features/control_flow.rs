@@ -59,14 +59,14 @@ pub(crate) fn check_conditional<'src>(
     // Keep branch-specific reads inside the arms, then require assignment on all paths.
     let after = join(&yes.after(), &no.after());
     Ok(Checked::value(
-        Expr {
-            ty: yes.expr.ty,
-            kind: ExprKind::Conditional {
+        Expr::new(
+            yes.expr.ty,
+            ExprKind::Conditional {
                 condition: Box::new(condition.expr),
                 consequence: Box::new(yes.expr),
                 alternative: Box::new(no.expr),
             },
-        },
+        ),
         after,
     ))
 }

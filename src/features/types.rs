@@ -63,19 +63,13 @@ pub(crate) fn numeric_cast(expr: Expr, target: PrimitiveType, node: Node) -> Res
             ),
         ));
     }
-    Ok(Expr {
-        ty: target,
-        kind: ExprKind::Cast(Box::new(expr)),
-    })
+    Ok(Expr::new(target, ExprKind::Cast(Box::new(expr))))
 }
 
 /// Keep widening explicit in the IR so every intermediate rounds at its own type.
 pub(crate) fn coerce(expr: Expr, target: PrimitiveType, node: Node) -> Result<Expr, Error> {
     if can_widen(expr.ty, target) {
-        return Ok(Expr {
-            ty: target,
-            kind: ExprKind::Widen(Box::new(expr)),
-        });
+        return Ok(Expr::new(target, ExprKind::Widen(Box::new(expr))));
     }
     expect_type(expr.ty, target, node)?;
     Ok(expr)

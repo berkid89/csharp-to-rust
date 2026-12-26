@@ -43,6 +43,10 @@
 
 #![deny(missing_docs)]
 
+#[cfg(test)]
+#[path = "../tests/transpile/rustc.rs"]
+mod rustc;
+
 mod check;
 mod emit;
 #[doc(hidden)]
