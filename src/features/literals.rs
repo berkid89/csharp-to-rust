@@ -58,9 +58,16 @@ pub(crate) fn check_real(node: Node, source: &str) -> Result<Expr, String> {
         }
         _ => (text, PrimitiveType::F64),
     };
-    if number.is_empty() {
+    // Check at the declared precision. Underflow to zero is valid in C#.
+    let digits = number.replace('_', "");
+    let finite = match ty {
+        PrimitiveType::F32 => digits.parse::<f32>().is_ok_and(f32::is_finite),
+        PrimitiveType::F64 => digits.parse::<f64>().is_ok_and(f64::is_finite),
+        _ => unreachable!("real literals are float or double"),
+    };
+    if !finite {
         return Err(format!(
-            "invalid real literal '{text}' at {}",
+            "invalid or out-of-range real literal '{text}' at {}",
             location(node)
         ));
     }
@@ -85,16 +92,22 @@ pub(crate) fn emit_bool(value: bool, out: &mut String) {
     write!(out, "{value}").unwrap();
 }
 
-use super::{Feature, accept, reject, row};
+use super::{Feature, accept, invalid, reject, row};
 
 pub(crate) const ROWS: &[Feature] = &[
     row(
         "numeric and bool literals",
-        "`true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`.",
+        "`true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. Exponents and digit separators are supported. Overflow is rejected. Underflow to zero preserves the sign.",
         &[],
-        &[accept(
-            "public class Box { public static bool Check() { return 2.0f > 1.0f && true && false == false; } }",
-        )],
+        &[
+            accept(
+                "public class Box { public static bool Check() { return 2.0f > 1.0f && true && false == false; } }",
+            ),
+            accept("public class Box { public static float Scale() { return .5f * 1e-3F; } }"),
+            accept("public class Box { public static double Tiny() { return -1e-999; } }"),
+            invalid("public class Box { public static float Huge() { return 1e39F; } }"),
+            invalid("public class Box { public static double Huge() { return 1e309; } }"),
+        ],
     ),
     row(
         "integer literals",

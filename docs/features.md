@@ -56,7 +56,7 @@ Tracked features: **12 supported**, **4 partial**, **27 unsupported**. These are
 | [conditional expressions](#feature-conditional-expressions) | Unsupported | The `? :` operator is refused. |
 | [lambdas](#feature-lambdas) | Unsupported | A lambda expression is refused. |
 | [LINQ](#feature-linq) | Unsupported | A query expression is refused. |
-| [numeric and bool literals](#feature-numeric-and-bool-literals) | Supported | `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. |
+| [numeric and bool literals](#feature-numeric-and-bool-literals) | Supported | `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. Exponents and digit separators are supported. Overflow is rejected. Underflow to zero preserves the sign. |
 | [integer literals](#feature-integer-literals) | Partial | Decimal, hexadecimal, and binary literals, including digit separators. Direct negation can spell `int.MinValue` in any of these bases. Suffixes and values outside `int` are refused. |
 | [enums](#feature-enums) | Unsupported | An enum declaration is refused. |
 
@@ -761,7 +761,7 @@ using System.Linq; public class Box { public static System.Collections.Generic.I
 
 ### numeric and bool literals
 
-**Status: Supported.** `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`.
+**Status: Supported.** `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. Exponents and digit separators are supported. Overflow is rejected. Underflow to zero preserves the sign.
 
 **Example 1: Accepted.**
 
@@ -773,6 +773,42 @@ public class Box { public static bool Check() { return 2.0f > 1.0f && true && fa
 pub fn check() -> bool {
     2.0f32 > 1.0f32 && true && false == false
 }
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static float Scale() { return .5f * 1e-3F; } }
+```
+
+```rust
+pub fn scale() -> f32 {
+    0.5f32 * 1e-3f32
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static double Tiny() { return -1e-999; } }
+```
+
+```rust
+pub fn tiny() -> f64 {
+    -1e-999f64
+}
+```
+
+**Example 4: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static float Huge() { return 1e39F; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static double Huge() { return 1e309; } }
 ```
 
 <a id="feature-integer-literals"></a>
