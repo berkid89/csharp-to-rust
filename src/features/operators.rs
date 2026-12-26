@@ -517,11 +517,21 @@ pub(crate) const ROWS: &[Feature] = &[
     ),
     row(
         "conditional expressions",
-        "The `? :` operator is refused.",
-        &["conditional_expression"],
-        &[reject(
-            "public class Box { public static int Id(bool flag) { return flag ? 1 : 0; } }",
-        )],
+        "`?:` requires a `bool` condition and two arms of the same supported primitive type. Only the selected arm runs. The checker tracks the true and false paths into each arm. Afterward, a local must be assigned on every path. A constant condition or a later test of the boolean result cannot prove assignment.",
+        &[],
+        &[
+            accept("public class Box { public static int Id(bool flag) { return flag ? 1 : 0; } }"),
+            accept(
+                "public class Box { public static int Pick(bool b) { int x; return b && (x = 2) > 0 ? x : 0; } }",
+            ),
+            reject(
+                "public class Box { public static double Mixed(bool b) { return b ? 1 : 2.0; } }",
+            ),
+            reject(
+                "public class Box { public static int Flow(bool a, bool b) { int x; if (a ? b && (x=1)>0 : b && (x=2)>0) return x; return 0; } }",
+            ),
+            invalid("public class Box { public static int Bad() { return 1 ? 2 : 3; } }"),
+        ],
     ),
     row(
         "lambdas",

@@ -68,7 +68,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Verified on `codex/cs2rs-001` with the standard gates, CLI, Roslyn differential suite and both Rust overflow-check modes. Lowered to existing assignment and binary IR nodes. Only matching numeric locals and parameters are supported.
   - Add `+=`, `-=`, `*=`, `/=`, `%=` for existing matching scalar types targeting resolved parameters/locals only. Preserve C# value result, one target evaluation, left-to-right RHS side effects and mutability; reject narrowing or mixed-type forms until conversions are implemented.
   - Acceptance: compile/run statement and expression usages, nested RHS assignment and wrap/division cases; refuse unassigned/invalid targets and nonmatching types. Add typed IR coverage.
-- [ ] **CS2RS-009 · P1 · M · Depends: 001 — Add same-type conditional expressions `?:`**
+- [x] **CS2RS-009 · P1 · M · Done (dependency: 001) — Add same-type conditional expressions `?:`**
+  - Verified on `codex/cs2rs-001` with standard gates, CLI and Roslyn differential tests. The checker tracks condition-specific assignment into each arm and joins paths afterward. It conservatively refuses reads that depend on correlating the boolean result with arm-specific writes. Exhaustive IR matches need `ExprKind::Conditional`.
   - Type-check bool condition and matching primitive arms; emit Rust `if` expression; carry separate true/false assignment states through checked flow and evaluate only the selected arm.
   - Acceptance: nested ternaries, short-circuit side effects, branch assignments and invalid condition/type mismatches tested; mixed-type arms remain rejected.
 - [ ] **CS2RS-010 · P1 · S · Ready — Add inferred `var` locals**

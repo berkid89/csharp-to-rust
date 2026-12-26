@@ -412,3 +412,31 @@ fn compound_assignment_stores_a_typed_read_before_the_rhs() {
         );
     }
 }
+
+#[test]
+fn conditional_ir_keeps_the_selector_and_both_typed_arms() {
+    let method = analyze_method(
+        "public class C { public static int F(bool flag, int x) => flag ? x++ : 0; }",
+    )
+    .unwrap();
+    let Statement::Return(expr) = &method.body()[0] else {
+        panic!("expected return")
+    };
+    let ExprKind::Conditional {
+        condition,
+        consequence,
+        alternative,
+    } = expr.kind()
+    else {
+        panic!("expected conditional")
+    };
+    assert_eq!(condition.ty(), PrimitiveType::Bool);
+    assert_eq!(expr.ty(), PrimitiveType::I32);
+    assert_eq!(consequence.ty(), expr.ty());
+    assert_eq!(alternative.ty(), expr.ty());
+    assert!(matches!(
+        consequence.kind(),
+        ExprKind::Update(UpdateOp::PostIncrement, _)
+    ));
+    assert!(matches!(alternative.kind(), ExprKind::Integer(0)));
+}

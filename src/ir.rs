@@ -196,10 +196,105 @@ impl Expr {
         }
     }
 
+    // A conditional is constant only if the condition and both arms are constant.
+    fn constant_choice<T>(&self, evaluate: fn(&Expr) -> Option<T>) -> Option<T> {
+        let ExprKind::Conditional {
+            condition,
+            consequence,
+            alternative,
+        } = &self.kind
+        else {
+            return None;
+        };
+        let test = condition.constant_bool()?;
+        let yes = evaluate(consequence)?;
+        let no = evaluate(alternative)?;
+        Some(if test { yes } else { no })
+    }
+
+    // A floating comparison can select an integer constant, for example
+    // 1 / (1f < 2f ? 0 : 1). Evaluate each operand at its declared precision.
+    fn constant_number(&self) -> Option<f64> {
+        match self.ty {
+            PrimitiveType::I32 => self.constant_integer().map(f64::from),
+            PrimitiveType::F32 => self.constant_real::<f32>().map(f64::from),
+            PrimitiveType::F64 => self.constant_real::<f64>(),
+            PrimitiveType::Bool => None,
+        }
+    }
+
+    fn constant_real<T>(&self) -> Option<T>
+    where
+        T: std::str::FromStr
+            + std::ops::Neg<Output = T>
+            + std::ops::Add<Output = T>
+            + std::ops::Sub<Output = T>
+            + std::ops::Mul<Output = T>
+            + std::ops::Div<Output = T>
+            + std::ops::Rem<Output = T>,
+    {
+        use BinaryOp::*;
+        match &self.kind {
+            ExprKind::Real(text) => text.replace('_', "").parse().ok(),
+            ExprKind::Group(inner) => inner.constant_real(),
+            ExprKind::Unary(UnaryOp::Negate, inner) => Some(-inner.constant_real::<T>()?),
+            ExprKind::Conditional { .. } => self.constant_choice(Self::constant_real::<T>),
+            ExprKind::Binary(op, left, right) => {
+                let a = left.constant_real::<T>()?;
+                let b = right.constant_real::<T>()?;
+                Some(match op {
+                    Add => a + b,
+                    Subtract => a - b,
+                    Multiply => a * b,
+                    Divide => a / b,
+                    Remainder => a % b,
+                    _ => return None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn constant_bool(&self) -> Option<bool> {
+        use BinaryOp::*;
+        match &self.kind {
+            ExprKind::Bool(value) => Some(*value),
+            ExprKind::Group(inner) => inner.constant_bool(),
+            ExprKind::Unary(UnaryOp::Not, operand) => Some(!operand.constant_bool()?),
+            ExprKind::Conditional { .. } => self.constant_choice(Self::constant_bool),
+            ExprKind::Binary(op, left, right) if left.ty == PrimitiveType::Bool => {
+                let a = left.constant_bool()?;
+                let b = right.constant_bool()?;
+                Some(match op {
+                    And => a && b,
+                    Or => a || b,
+                    Equal => a == b,
+                    NotEqual => a != b,
+                    _ => return None,
+                })
+            }
+            ExprKind::Binary(op, left, right) => {
+                let a = left.constant_number()?;
+                let b = right.constant_number()?;
+                Some(match op {
+                    Equal => a == b,
+                    NotEqual => a != b,
+                    Less => a < b,
+                    LessEqual => a <= b,
+                    Greater => a > b,
+                    GreaterEqual => a >= b,
+                    _ => return None,
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn constant_integer(&self) -> Option<i32> {
         match &self.kind {
             ExprKind::Integer(value) => Some(*value),
             ExprKind::Group(inner) => inner.constant_integer(),
+            ExprKind::Conditional { .. } => self.constant_choice(Self::constant_integer),
             _ => None,
         }
     }
@@ -224,6 +319,15 @@ pub enum ExprKind {
     Unary(UnaryOp, Box<Expr>),
     /// A binary operator and its operands, in source order.
     Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// A C# conditional expression. Exactly one arm runs.
+    Conditional {
+        /// Boolean selector evaluated once.
+        condition: Box<Expr>,
+        /// Result when the selector is true.
+        consequence: Box<Expr>,
+        /// Result when the selector is false.
+        alternative: Box<Expr>,
+    },
     /// Assignment to a resolved Rust name. Arithmetic compound assignments
     /// store a binary expression whose left operand reads that name.
     Assign(String, Box<Expr>),

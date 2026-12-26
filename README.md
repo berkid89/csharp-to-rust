@@ -61,6 +61,8 @@ The IR is owned data produced by the semantic checker. Library users can inspect
 
 Downstream code that matches operators exhaustively must handle `UnaryOp::BitNot` and the `BinaryOp` variants `BitAnd`, `BitOr`, `BitXor`, `ShiftLeft`, and `ShiftRight`. These operate on signed 32-bit integers. The boolean operators `Not`, `And`, and `Or` keep their existing meanings.
 
+Exhaustive matches on `ExprKind` must handle `Conditional`. Evaluate its boolean `condition` once, then evaluate only `consequence` or `alternative`. Both arms have the same primitive type.
+
 Downstream tools can walk the tree without generating Rust first. Attribute names are labels only. This crate records them and does not interpret them.
 
 ```rust

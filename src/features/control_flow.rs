@@ -3,10 +3,83 @@ use std::collections::HashSet;
 use tree_sitter::Node;
 
 use crate::PrimitiveType;
-use crate::check::{Flow, Scope, check_expression, check_statement, concrete, join, location};
+use crate::check::{
+    Checked, Flow, Scope, check_expression, check_statement, concrete, join, location,
+};
 use crate::emit::{emit_expr, emit_statement, emit_statements, indent};
 use crate::features::types::expect_type;
-use crate::ir::{Expr, Statement};
+use crate::ir::{Expr, ExprKind, Statement};
+
+pub(crate) fn check_conditional<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: Flow<'src>,
+    needs_mut: &mut HashSet<String>,
+) -> Result<Checked<'src>, String> {
+    let field = |name: &str| {
+        node.child_by_field_name(name).ok_or_else(|| {
+            format!(
+                "conditional expression is missing {name} at {}",
+                location(node)
+            )
+        })
+    };
+    let test = field("condition")?;
+    let condition = check_expression(test, source, scope, flow, needs_mut)?;
+    expect_type(condition.expr.ty, PrimitiveType::Bool, test)?;
+    let yes = check_expression(
+        field("consequence")?,
+        source,
+        scope,
+        condition.when_true,
+        needs_mut,
+    )?;
+    let no = check_expression(
+        field("alternative")?,
+        source,
+        scope,
+        condition.when_false,
+        needs_mut,
+    )?;
+    if yes.expr.ty != no.expr.ty {
+        return Err(format!(
+            "conditional arms must have the same type, got {} and {} at {}",
+            yes.expr.ty.csharp(),
+            no.expr.ty.csharp(),
+            location(node)
+        ));
+    }
+    // Rust joins both arms of an if expression before testing its result.
+    // Keep branch-specific reads inside the arms, then require assignment on all paths.
+    let after = join(&yes.after(), &no.after());
+    Ok(Checked::value(
+        Expr {
+            ty: yes.expr.ty,
+            kind: ExprKind::Conditional {
+                condition: Box::new(condition.expr),
+                consequence: Box::new(yes.expr),
+                alternative: Box::new(no.expr),
+            },
+        },
+        after,
+    ))
+}
+
+pub(crate) fn emit_conditional(
+    condition: &Expr,
+    consequence: &Expr,
+    alternative: &Expr,
+    out: &mut String,
+) {
+    out.push_str("if ");
+    emit_expr(condition, out);
+    out.push_str(" { ");
+    emit_expr(consequence, out);
+    out.push_str(" } else { ");
+    emit_expr(alternative, out);
+    out.push_str(" }");
+}
 
 pub(crate) fn check_if<'src>(
     node: Node,

@@ -4,7 +4,7 @@ use super::PrimitiveType;
 use super::ir::{Expr, ExprKind, Method, Statement};
 use tree_sitter::{Node, Parser};
 
-use crate::features::control_flow::check_if;
+use crate::features::control_flow::{check_conditional, check_if};
 use crate::features::literals::{check_integer, check_real};
 use crate::features::method::{check_method, return_value, single_class, single_method};
 use crate::features::names::rust_name;
@@ -328,6 +328,7 @@ pub(crate) fn check_expression<'src>(
                 when_false: inner.when_false,
             })
         }
+        "conditional_expression" => check_conditional(node, source, scope, flow, needs_mut),
         "binary_expression" => check_binary(node, source, scope, flow, needs_mut),
         "prefix_unary_expression" => check_prefix(node, source, scope, flow, needs_mut),
         "postfix_unary_expression" => check_postfix(node, source, scope, flow, needs_mut),

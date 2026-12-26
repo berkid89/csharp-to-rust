@@ -1,5 +1,5 @@
 use super::ir::{Expr, ExprKind, Method, Statement};
-use crate::features::control_flow::{emit_braced, emit_if};
+use crate::features::control_flow::{emit_braced, emit_conditional, emit_if};
 use crate::features::literals::{emit_bool, emit_integer, emit_real};
 use crate::features::method::write_signature;
 use crate::features::operators::{emit_binary, emit_group, emit_unary};
@@ -74,6 +74,11 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
         ExprKind::Binary(operator, left, right) => {
             emit_binary(*operator, left, right, expr.ty, out)
         }
+        ExprKind::Conditional {
+            condition,
+            consequence,
+            alternative,
+        } => emit_conditional(condition, consequence, alternative, out),
         ExprKind::Assign(target, value) => emit_assign_value(target, value, out),
         ExprKind::Update(operator, target) => emit_update_value(*operator, target, expr.ty, out),
     }

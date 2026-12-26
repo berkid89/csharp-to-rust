@@ -96,3 +96,70 @@ fn checks_return_types_and_paths_before_emitting() {
         assert!(error.contains(message), "{body}: {error}");
     }
 }
+
+#[test]
+fn conditional_evaluates_one_arm_and_joins_assignments() {
+    let mut rust = String::new();
+    for method in [
+        "int Nested(int x) => x < 0 ? -1 : x == 0 ? 0 : 1;",
+        "int Effects(bool b, int x) { int y = b ? x++ : --x; return y * 10 + x; }",
+        "int Skip(int x) => x == 0 ? 0 : 12 / x;",
+        "int Assign(bool b) { int x; int y = b ? (x = 1) : (x = 2); return x + y; }",
+        "int Paths(bool b) { int x; return b && (x = 2) > 0 ? x : 0; }",
+        "int Other(bool b) { int x; return b || (x = 0) > 0 ? 3 : x; }",
+        "bool Test(bool b, int x) => b ? x > 0 : x < 0;",
+        "float Single(bool b) => b ? -0f : .5f;",
+        "double Wide(bool b) => 2.0 * (b ? 1.5 : 3.0);",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        rust.push_str(&super::transpile(&source).unwrap_or_else(|e| panic!("{method}: {e}")));
+    }
+    super::assert_runs(
+        "conditional",
+        &rust,
+        r#"
+        assert_eq!([nested(-2), nested(0), nested(3)], [-1, 0, 1]);
+        assert_eq!((effects(true, 3), effects(false, 3)), (34, 22));
+        assert_eq!((skip(0), skip(3)), (0, 4));
+        assert_eq!((assign(true), assign(false)), (2, 4));
+        assert_eq!((paths(true), paths(false)), (2, 0));
+        assert_eq!((other(true), other(false)), (3, 0));
+        assert!(test(true, 1) && test(false, -1));
+        assert_eq!(single(true).to_bits(), (-0f32).to_bits());
+        assert_eq!(wide(false), 6.0);
+    "#,
+    );
+}
+
+#[test]
+fn rejects_invalid_conditional_types_and_unproven_reads() {
+    for (body, reason) in [
+        ("return 1 ? 2 : 3;", "cannot use int where bool"),
+        ("return b ? 1 : 2f;", "conditional arms"),
+        ("return b ? true : 2;", "conditional arms"),
+        (
+            "int x; int y = b ? (x = 1) : 0; return x;",
+            "not assigned on every path",
+        ),
+        (
+            "int x; return b ? (x = 1) : x;",
+            "read before it is assigned",
+        ),
+        (
+            "int x; if (b ? a && (x=1)>0 : a && (x=2)>0) return x; return 0;",
+            "not assigned on every path",
+        ),
+        ("return 1 / (true ? 0 : 1);", "division by zero"),
+        ("return 1 / (1f < 2f ? 0 : 1);", "division by zero"),
+        (
+            "return 2147483647 + ((1.0 + 2.0 == 3.0) ? 1 : 0);",
+            "overflow in constant expression",
+        ),
+        ("return 1 / (!(2 < 1) && true ? 0 : 1);", "division by zero"),
+    ] {
+        let source =
+            format!("public class C {{ public static int F(bool a, bool b) {{ {body} }} }}");
+        let err = super::transpile(&source).unwrap_err();
+        assert!(err.contains(reason), "{body}: {err}");
+    }
+}

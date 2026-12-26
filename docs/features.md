@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **12 supported**, **6 partial**, **27 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **12 supported**, **7 partial**, **26 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -55,7 +55,7 @@ Tracked features: **12 supported**, **6 partial**, **27 unsupported**. These are
 | [member access](#feature-member-access) | Unsupported | Reading or writing a member through `.` is refused. |
 | [indexing](#feature-indexing) | Unsupported | An element access such as `value[0]` is refused. |
 | [casts](#feature-casts) | Unsupported | A cast expression is refused. |
-| [conditional expressions](#feature-conditional-expressions) | Unsupported | The `? :` operator is refused. |
+| [conditional expressions](#feature-conditional-expressions) | Partial | `?:` requires a `bool` condition and two arms of the same supported primitive type. Only the selected arm runs. The checker tracks the true and false paths into each arm. Afterward, a local must be assigned on every path. A constant condition or a later test of the boolean result cannot prove assignment. |
 | [lambdas](#feature-lambdas) | Unsupported | A lambda expression is refused. |
 | [LINQ](#feature-linq) | Unsupported | A query expression is refused. |
 | [numeric and bool literals](#feature-numeric-and-bool-literals) | Supported | `true`, `false`, and real literals such as `2.0f`. An unsuffixed real is `double`. Exponents and digit separators are supported. Overflow is rejected. Underflow to zero preserves the sign. |
@@ -866,12 +866,49 @@ public class Box { public static int Id(float value) { return (int)value; } }
 
 ### conditional expressions
 
-**Status: Unsupported.** The `? :` operator is refused.
+**Status: Partial.** `?:` requires a `bool` condition and two arms of the same supported primitive type. Only the selected arm runs. The checker tracks the true and false paths into each arm. Afterward, a local must be assigned on every path. A constant condition or a later test of the boolean result cannot prove assignment.
 
-**Example 1: Unsupported (rejected).**
+**Example 1: Accepted.**
 
 ```csharp
 public class Box { public static int Id(bool flag) { return flag ? 1 : 0; } }
+```
+
+```rust
+pub fn id(flag: bool) -> i32 {
+    if flag { 1 } else { 0 }
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static int Pick(bool b) { int x; return b && (x = 2) > 0 ? x : 0; } }
+```
+
+```rust
+pub fn pick(b: bool) -> i32 {
+    let x: i32;
+    return if b && ({ x = 2; x }) > 0 { x } else { 0 };
+}
+```
+
+**Example 3: Unsupported (rejected).**
+
+```csharp
+public class Box { public static double Mixed(bool b) { return b ? 1 : 2.0; } }
+```
+
+**Example 4: Unsupported (rejected).**
+
+```csharp
+public class Box { public static int Flow(bool a, bool b) { int x; if (a ? b && (x=1)>0 : b && (x=2)>0) return x; return 0; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Bad() { return 1 ? 2 : 3; } }
 ```
 
 <a id="feature-lambdas"></a>
