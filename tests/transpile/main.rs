@@ -26,12 +26,30 @@ fn assert_runs(name: &str, rust_source: &str, assertions: &str) {
 }
 
 fn check_rust(name: &str, rust_source: &str, assertions: Option<&str>) -> String {
+    check_rust_with_overflow(name, rust_source, assertions, true)
+}
+
+fn check_rust_with_overflow(
+    name: &str,
+    rust_source: &str,
+    assertions: Option<&str>,
+    checks: bool,
+) -> String {
     let dir = std::env::temp_dir().join(format!("csharp-to-rust-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let path = dir.join(format!("{name}.rs"));
     let mut compiler = Command::new("rustc");
     compiler
-        .args(["--edition", "2024", "-C", "overflow-checks=yes"])
+        .args([
+            "--edition",
+            "2024",
+            "-C",
+            if checks {
+                "overflow-checks=yes"
+            } else {
+                "overflow-checks=no"
+            },
+        ])
         .arg(&path);
 
     let executable = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));

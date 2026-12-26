@@ -263,6 +263,8 @@ pub enum BinaryOp {
     Multiply,
     /// `/`.
     Divide,
+    /// `%` (truncating remainder).
+    Remainder,
     /// `<`.
     Less,
     /// `<=`.

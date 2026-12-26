@@ -326,3 +326,19 @@ fn invalid_source_returns_an_error() {
         "expected a loop error, got {unsupported}"
     );
 }
+
+#[test]
+fn remainder_preserves_operand_type() {
+    let method = analyze_method(
+        "public class C { public static double Rem(double x, double y) { return x % y; } }",
+    )
+    .unwrap();
+    let Statement::Return(expr) = &method.body()[0] else {
+        panic!("expected return")
+    };
+    assert_eq!(expr.ty(), PrimitiveType::F64);
+    assert!(matches!(
+        expr.kind(),
+        ExprKind::Binary(BinaryOp::Remainder, ..)
+    ));
+}

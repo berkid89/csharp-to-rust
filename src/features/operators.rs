@@ -35,6 +35,7 @@ pub(crate) fn check_binary<'src>(
         "-" => Subtract,
         "*" => Multiply,
         "/" => Divide,
+        "%" => Remainder,
         "<" => Less,
         "<=" => LessEqual,
         ">" => Greater,
@@ -96,13 +97,15 @@ pub(crate) fn check_binary<'src>(
             Add => left_value.checked_add(right_value),
             Subtract => left_value.checked_sub(right_value),
             Multiply => left_value.checked_mul(right_value),
-            Divide if right_value == 0 => {
+            Divide | Remainder if right_value == 0 => {
                 return Err(format!(
                     "division by zero in constant expression at {}",
                     location(node)
                 ));
             }
             Divide => left_value.checked_div(right_value),
+            // Roslyn folds int.MinValue % -1 to zero even though runtime rem throws.
+            Remainder => Some(left_value.wrapping_rem(right_value)),
             _ => unreachable!("only arithmetic returns int"),
         };
         let expr = checked_integer_constant(value, node)?;
@@ -142,7 +145,7 @@ pub(crate) fn binary_type(
     }
 
     match operator {
-        Add | Subtract | Multiply | Divide if left.is_numeric() => Ok(left),
+        Add | Subtract | Multiply | Divide | Remainder if left.is_numeric() => Ok(left),
         Less | LessEqual | Greater | GreaterEqual if left.is_numeric() => Ok(PrimitiveType::Bool),
         Equal | NotEqual => Ok(PrimitiveType::Bool),
         And | Or if left == PrimitiveType::Bool => Ok(PrimitiveType::Bool),
@@ -302,6 +305,7 @@ pub(crate) fn emit_binary(
         (PrimitiveType::I32, Subtract) => "wrapping_sub",
         (PrimitiveType::I32, Multiply) => "wrapping_mul",
         (PrimitiveType::I32, Divide) => "checked_div",
+        (PrimitiveType::I32, Remainder) => "checked_rem",
         _ => {
             emit_infix_operand(operator, left, out);
             write!(out, " {} ", operator.token()).unwrap();
@@ -314,7 +318,9 @@ pub(crate) fn emit_binary(
     out.push_str(", ");
     emit_argument(right, out);
     out.push(')');
-    if matches!(operator, Divide) {
+    if matches!(operator, Remainder) {
+        out.push_str(".expect(\"C# integer remainder by zero or overflow\")");
+    } else if matches!(operator, Divide) {
         // C# runtime division can fail even when the divisor is a literal.
         out.push_str(".expect(\"C# integer division by zero or overflow\")");
     }
@@ -351,6 +357,7 @@ impl BinaryOp {
             Self::Subtract => "-",
             Self::Multiply => "*",
             Self::Divide => "/",
+            Self::Remainder => "%",
             Self::Less => "<",
             Self::LessEqual => "<=",
             Self::Greater => ">",
@@ -375,7 +382,7 @@ impl BinaryOp {
     }
 }
 
-use super::{Feature, accept, reject, row};
+use super::{Feature, accept, invalid, reject, row};
 
 pub(crate) const ROWS: &[Feature] = &[
     row(
@@ -393,6 +400,18 @@ pub(crate) const ROWS: &[Feature] = &[
         &[accept(
             "public class Box { public static bool Check(int a, int b) { return a + 1 > b - 1 && a * 1 >= b / 1 && a < b && a <= b && a == b && a != b; } }",
         )],
+    ),
+    row(
+        "remainder",
+        "`%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.",
+        &[],
+        &[
+            accept("public class Box { public static int Rem(int x, int y) { return x % y; } }"),
+            accept("public class Box { public static float Rem(float x) { return x % 2f; } }"),
+            accept("public class Box { public static double Rem(double x) { return x % 2.0; } }"),
+            reject("public class Box { public static float Rem(int x) { return x % 2f; } }"),
+            invalid("public class Box { public static int Rem() { return 1 % 0; } }"),
+        ],
     ),
     row(
         "boolean && and ||",

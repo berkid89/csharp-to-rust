@@ -56,7 +56,8 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 
 ## Milestone B — practical scalar methods (next release candidate)
 
-- [ ] **CS2RS-006 · P1 · S · Ready — Add remainder `%` for existing numeric types**
+- [x] **CS2RS-006 · P1 · S · Done — Add remainder `%` for existing numeric types**
+  - Verified on `codex/cs2rs-001` with the standard gates, Roslyn differential suite and integer runtime tests with overflow checks on and off. Same-type numeric operands only. Integer runtime failures panic. Downstream exhaustive matches on `BinaryOp` need a `Remainder` arm.
   - Extend operator checking, typed IR, emission and inventory. Test negative operands, zero divisor, integer MIN/-1 semantics and constant-folded cases against C#; use explicit Rust operation/lowering as needed, not a blind token substitution. Float `%` only if semantics are verified.
   - Acceptance: supported examples test behavior with overflow checks on and off where relevant; invalid bool/mixed-type operands rejected.
 - [ ] **CS2RS-007 · P1 · M · Ready — Add bitwise operators and shifts for int**

@@ -83,3 +83,70 @@ fn preserves_runtime_int_division_and_its_failure_cases() {
         "#,
     );
 }
+
+#[test]
+fn integer_remainder_distinguishes_folded_and_runtime_overflow() {
+    let mut generated = String::new();
+    for method in [
+        "int Rem(int x, int y) { return x % y; }",
+        "int Folded() { return -2147483648 % -1; }",
+        "int Nested() { return (-7 % 3) * 10 + 7 % -3; }",
+        "int Zero(int x) { return x % (2 - 2); }",
+        "int Order(int x) { return x++ % ++x; }",
+    ] {
+        let source = format!("public class C {{ public static {method} }}");
+        generated.push_str(&super::transpile(&source).unwrap());
+    }
+    let assertions = r#"
+        assert_eq!(rem(-7, 3), -1);
+        assert_eq!(rem(7, -3), 1);
+        assert_eq!(rem(i32::MIN, 3), -2);
+        assert_eq!(folded(), 0);
+        assert_eq!(nested(), -9);
+        assert_eq!(order(3), 3);
+        assert!(std::panic::catch_unwind(|| rem(i32::MIN, -1)).is_err());
+        assert!(std::panic::catch_unwind(|| rem(1, 0)).is_err());
+        assert!(std::panic::catch_unwind(|| zero(1)).is_err());
+    "#;
+    for checks in [true, false] {
+        super::check_rust_with_overflow("int_remainder", &generated, Some(assertions), checks);
+    }
+}
+
+#[test]
+fn floating_remainder_preserves_sign_and_special_values() {
+    let single = super::transpile(
+        "public class C { public static float Single(float x, float y) { return x % y; } }",
+    )
+    .unwrap();
+    let wide = super::transpile(
+        "public class C { public static double Wide(double x, double y) { return x % y; } }",
+    )
+    .unwrap();
+    super::assert_runs(
+        "real_remainder",
+        &(single + &wide),
+        r#"
+        assert_eq!(single(-5.5, 2.0), -1.5);
+        assert_eq!(wide(5.5, -2.0), 1.5);
+        assert_eq!(wide(-4.0, 2.0).to_bits(), (-0.0f64).to_bits());
+        assert!(single(1.0, 0.0).is_nan());
+        assert!(wide(f64::INFINITY, 2.0).is_nan());
+        assert_eq!(single(3.0, f32::INFINITY), 3.0);
+    "#,
+    );
+}
+
+#[test]
+fn rejects_invalid_remainder_operands() {
+    for (expr, reason) in [
+        ("3 % (1 - 1)", "division by zero"),
+        ("true % false", "cannot apply '%'"),
+        ("1 % 2f", "implicit numeric conversions"),
+        ("1f % 2.0", "implicit numeric conversions"),
+    ] {
+        let source = format!("public class C {{ public static int F() {{ return {expr}; }} }}");
+        let error = super::transpile(&source).unwrap_err();
+        assert!(error.contains(reason), "{expr}: {error}");
+    }
+}

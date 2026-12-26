@@ -10,7 +10,7 @@ This reference is generated from the inventory in [src/features/](../src/feature
 
 Invalid examples are negative checks and do not affect support status. Contributors classify the examples; the inventory tests verify whether they transpile or fail, rather than checking C# validity with a separate compiler. The examples are regression checks, not an exhaustive language test suite.
 
-Tracked features: **12 supported**, **4 partial**, **27 unsupported**. These are row counts, not a percentage of C# coverage.
+Tracked features: **12 supported**, **5 partial**, **27 unsupported**. These are row counts, not a percentage of C# coverage.
 
 ## Support table
 
@@ -47,6 +47,7 @@ Tracked features: **12 supported**, **4 partial**, **27 unsupported**. These are
 | [exception handling](#feature-exception-handling) | Unsupported | `try` and `catch` are refused. |
 | [parentheses](#feature-parentheses) | Supported | Parentheses in the C# source are kept in the Rust. |
 | [arithmetic and comparison operators](#feature-arithmetic-and-comparison-operators) | Supported | `+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, and `!=` on matching supported primitive types. Runtime `int` arithmetic wraps; integer constant arithmetic is checked. Integer division by zero or overflow panics in Rust. |
+| [remainder](#feature-remainder) | Partial | `%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor. |
 | [boolean && and \|\|](#feature-boolean-and) | Supported | The right operand of `&&` and `\|\|` is checked only on the path that evaluates it. |
 | [unary ! and -](#feature-unary-and) | Supported | Boolean negation and arithmetic negation. |
 | [method calls](#feature-method-calls) | Unsupported | Calling a method is refused. |
@@ -632,6 +633,60 @@ public class Box { public static bool Check(int a, int b) { return a + 1 > b - 1
 pub fn check(a: i32, b: i32) -> bool {
     i32::wrapping_add(a, 1) > i32::wrapping_sub(b, 1) && i32::wrapping_mul(a, 1) >= i32::checked_div(b, 1).expect("C# integer division by zero or overflow") && a < b && a <= b && a == b && a != b
 }
+```
+
+<a id="feature-remainder"></a>
+
+### remainder
+
+**Status: Partial.** `%` requires two operands of the same numeric type (`int`, `float`, or `double`). A nonzero result takes the dividend's sign. Constant integer remainder rejects zero divisors and folds `-2147483648 % -1` to zero. At runtime both integer cases panic in Rust instead of throwing catchable C# exceptions. Floating remainder preserves signed zero, yields NaN for a zero divisor or infinite dividend, and returns a finite dividend unchanged for an infinite divisor.
+
+**Example 1: Accepted.**
+
+```csharp
+public class Box { public static int Rem(int x, int y) { return x % y; } }
+```
+
+```rust
+pub fn rem(x: i32, y: i32) -> i32 {
+    i32::checked_rem(x, y).expect("C# integer remainder by zero or overflow")
+}
+```
+
+**Example 2: Accepted.**
+
+```csharp
+public class Box { public static float Rem(float x) { return x % 2f; } }
+```
+
+```rust
+pub fn rem(x: f32) -> f32 {
+    x % 2f32
+}
+```
+
+**Example 3: Accepted.**
+
+```csharp
+public class Box { public static double Rem(double x) { return x % 2.0; } }
+```
+
+```rust
+pub fn rem(x: f64) -> f64 {
+    x % 2.0f64
+}
+```
+
+**Example 4: Unsupported (rejected).**
+
+```csharp
+public class Box { public static float Rem(int x) { return x % 2f; } }
+```
+
+**Example 5: Invalid (rejected; excluded from support status).**
+
+```csharp
+public class Box { public static int Rem() { return 1 % 0; } }
 ```
 
 <a id="feature-boolean-and"></a>
