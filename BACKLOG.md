@@ -112,7 +112,7 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Acceptance: calls before/after declaration, name collision handling, nested calls and wrong signatures compile/run or reject correctly. Defer `System.Math` mapping to follow-on issue.
 - [x] **CS2RS-020 | P2 | Design complete - Arrays, indexing and `.Length`**
   - [Design for review](docs/array-design.md) on `codex/cs2rs-001` against `865bd11`. Reviewed public IR and metadata contracts, checked parameter handling and current array refusals. Documentation only. No syntax enabled.
-  - **Review outcome:** Approved the opt-in API, single-return grammar and non-null borrowed input contract for 020A and subsequently approved direct reads in 020B. Later slices await separate authorization.
+  - **Review outcome:** Approved the opt-in API, single-return grammar and non-null borrowed input contract for 020A and subsequently approved direct reads in 020B and their differential tests in 020C. Later slices await separate authorization.
 
 ### Array slices
 
@@ -122,8 +122,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020B | P2 | M | Done after 020A - Signed element reads**
   - Add direct `a[i]` returns with exact element result, checked scalar int index, single evaluation and safe bounds checks. Compile/run both overflow modes. Verify updates, alias-safe reads, invalid conversions, negative and upper bounds, rejected writes and calls. Include focused Roslyn comparisons.
   - Verified on `codex/cs2rs-001` after `21cd5c9`. All 88 standard tests, 9 doctests, formatting, generated docs, Clippy and offline Roslyn comparisons passed. The read fixtures ran with warnings denied and overflow checks on and off. C# bounds exceptions and Rust conversion or indexing panics were checked separately. No writes to arrays, nested reads or forwarding.
-- [ ] **CS2RS-020C | P2 | S | Depends on 020B - Differential boundary matrix**
+- [x] **CS2RS-020C | P2 | S | Done after 020B - Differential boundary matrix**
   - Expand the offline oracle to the full element, signed-zero, alias and failure matrix in the design. Separate exception and panic probes. Confirm default tests run without .NET.
+  - Verified on `codex/cs2rs-001` after `7471456`. With dotnet absent from PATH, 88 standard tests and 9 doctests passed and both opt-in tests were skipped. Formatting, generated inventory and Clippy passed. With PATH restored, both offline Roslyn suites passed. The array matrix checks all four types and 48 isolated invalid accesses per Rust overflow mode with warnings denied. No change to supported syntax.
 - [ ] **CS2RS-020D | P3 | Design first | Depends on 020C - Composition and forwarding**
   - Review a wider checked IR for scalar expressions, loops and lazy evaluation. Specify same-class array argument contracts separately before enabling forwarding.
 - [ ] **CS2RS-020E | P3 | Design first | Depends on 020 review - Mutation and reference semantics**

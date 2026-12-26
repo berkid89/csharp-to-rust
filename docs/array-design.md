@@ -1,6 +1,6 @@
 # CS2RS-020 | Read-only array parameters
 
-Reviewed against `865bd11`. CS2RS-020A implements only checked parameters and direct `.Length` returns through the opt-in API. CS2RS-020B adds direct signed element reads. Later proposals remain unimplemented.
+Reviewed against `865bd11`. CS2RS-020A implements only checked parameters and direct `.Length` returns through the opt-in API. CS2RS-020B adds direct signed element reads. CS2RS-020C verifies the read-only subset in the [offline Roslyn matrix](../tests/transpile/differential/arrays.rs). Later proposals remain unimplemented.
 
 ## First useful boundary
 
@@ -45,7 +45,7 @@ Reject even otherwise valid C# outside this contract. Cover nullable arrays, `nu
 
 Design mutation independently. For example, `a[0] = 1; return b[0];` observes aliasing if both arguments are the same array. Separate mutable slices cannot represent arbitrary such calls. Copying into vectors loses shared updates. Before permitting writes, specify reference identity, nulls, rebinding and shared storage or prove a narrower non-aliasing contract. Allocation and escaping results need ownership, lifetime, initialization and failure rules. Treat each rank and jagged shape separately.
 
-## Verification plan
+## Verification coverage
 
 1. Compile a downstream scalar fixture unchanged, including exhaustive matches and metadata literals. Add compile-fail tests for forged checked methods. Inspect name collisions, parameter ordinals, element/result types, attributes and exact error spans. Keep legacy array rejections.
 2. Compile and run emitted Rust with overflow checks on and off. Test empty and singleton arrays, both endpoints, repeated aliases, all four element types, `i++`, `++i` and `a[i++ + i]` on distinct elements. Unit-test the length conversion at `i32::MAX` and one greater where representable using synthetic lengths without large allocations.

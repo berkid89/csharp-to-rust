@@ -271,6 +271,15 @@ For both floating-point widths, all NaNs compare equal regardless of payload
 or sign. Every other result must match bit for bit, including the signs of
 infinity and zero.
 
+The separate array test runs generated Rust with overflow checks enabled and disabled.
+For each of the four scalar types it compares lengths, element reads and shared
+inputs on empty, singleton and longer arrays. It also checks prefix and postfix
+updates, including a wrapping `i++ + i`. Each invalid access (minimum signed
+index, -1, length or maximum signed index) must throw `IndexOutOfRangeException`
+in C# and trigger the expected conversion or bounds panic in Rust. Compilation
+errors and unrelated failures fail the test. To run just this matrix, use
+`cargo test --locked --offline --test transpile differential::arrays -- --ignored`.
+
 ### Publish
 
 Releases go through [`.github/workflows/publish.yml`](.github/workflows/publish.yml). That workflow is separate from CI. It runs when a `v*` tag is pushed, or when you start **Publish to crates.io** from the Actions tab. A tag run checks that the tag matches `version` in `Cargo.toml`. Both paths run the tests, then publish with [trusted publishing](https://crates.io/docs/trusted-publishing).

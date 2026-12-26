@@ -30,10 +30,11 @@ fn log(output: &Output) -> String {
     )
 }
 
-#[test]
-#[ignore = "requires the .NET 10 SDK"]
-fn compare_with_roslyn() {
-    let dir = std::env::temp_dir().join(format!("cs2rs-differential-{}", std::process::id()));
+mod arrays;
+
+fn project(name: &str) -> std::path::PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("cs2rs-differential-{name}-{}", std::process::id()));
     fs::create_dir(&dir).expect("create fresh differential test directory");
     fs::write(
         dir.join("NuGet.Config"),
@@ -54,6 +55,29 @@ fn compare_with_roslyn() {
     )
     .unwrap();
 
+    dir
+}
+
+fn run_oracle(dir: &Path, csharp: &str) -> String {
+    let output = build(dir, csharp);
+    assert!(output.status.success(), "C# build failed: {}", log(&output));
+    let oracle = Command::new("dotnet")
+        .current_dir(dir)
+        .arg("bin/Debug/net10.0/Oracle.dll")
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "C# execution failed: {}",
+        log(&oracle)
+    );
+    String::from_utf8(oracle.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires the .NET 10 SDK"]
+fn compare_with_roslyn() {
+    let dir = project("scalar");
     let mut csharp = String::from(
         r#"using System;
 class Program {
@@ -599,54 +623,6 @@ class Program {
             writeln!(main, r#"println!("{call} = {{}}", {value});"#).unwrap();
         }
     }
-    rust.push_str("mod array_reads {\n");
-    for source in super::arrays::READS {
-        classes.push_str(source);
-        let method = csharp_to_rust::analyze_array_method(source).unwrap();
-        rust.push_str(&csharp_to_rust::emit_array_method(&method));
-    }
-    csharp.push_str(
-        r#"
-        int[] items={10,20,30,40};
-        Console.WriteLine(Show(Old.Post(items,1)));
-        Console.WriteLine(Show(New.Pre(items,1)));
-        Console.WriteLine(Show(Order.Ordered(items,1)));
-        Console.WriteLine(Show(Alias.Pick(items,items,3)));
-        Console.WriteLine(Show(ReadSingles.ReadSingle(new float[]{-0.0f},0)));
-        Console.WriteLine(Show(ReadDoubles.ReadDouble(new double[]{3.25},0)));
-        Console.WriteLine(ReadFlags.ReadFlag(new bool[]{true},0) ? 1 : 0);
-        foreach(int index in new int[]{int.MinValue,-1,4,int.MaxValue,0}) {
-            try {
-                ReadInts.ReadInt(index==0 ? new int[0] : items,index);
-                throw new Exception("expected bounds failure");
-            } catch(IndexOutOfRangeException) { Console.WriteLine("bounds"); }
-        }
-    "#,
-    );
-    main.push_str(r#"
-        let items=[10,20,30,40];
-        println!("{}",array_reads::post(&items,1));
-        println!("{}",array_reads::pre(&items,1));
-        println!("{}",array_reads::ordered(&items,1));
-        println!("{}",array_reads::pick(&items,&items,3));
-        println!("{:08X}",array_reads::read_single(&[-0.0],0).to_bits());
-        println!("{:016X}",array_reads::read_double(&[3.25],0).to_bits());
-        println!("{}",i32::from(array_reads::read_flag(&[true],0)));
-        for index in [i32::MIN,-1,4,i32::MAX,0] {
-            let input=if index==0 {&items[..0]} else {&items[..]};
-            let failure=std::panic::catch_unwind(|| array_reads::read_int(input,index)).unwrap_err();
-            let message=failure.downcast_ref::<String>().unwrap();
-            assert!(message.contains(if index<0 {"negative or unrepresentable array index"} else {"index out of bounds"}));
-            println!("bounds");
-        }
-    "#);
-    rust.push_str("}\n");
-    let count = super::arrays::COUNT;
-    classes.push_str(count);
-    let array = csharp_to_rust::analyze_array_method(count).unwrap();
-    rust.push_str(&csharp_to_rust::emit_array_method(&array));
-    csharp.push_str("int[] shared = {1,2,3}; Console.WriteLine(Show(Data.Count(shared, shared))); Console.WriteLine(Show(Data.Count(shared, new int[0])));");
-    main.push_str(r#"let shared=[1,2,3]; println!("{}",count(&shared,&shared)); println!("{}",count(&shared,&[]));"#);
     let calls = super::methods::CALLS;
     classes.push_str(calls);
     let program = csharp_to_rust::analyze_program(calls).unwrap();
@@ -655,19 +631,7 @@ class Program {
     main.push_str(r#"println!("{}",after(2)); println!("{}",invoke(-1)); println!("{:016X}",call_wide(16777217).to_bits());"#);
     csharp.push_str("} }\n");
     csharp.push_str(&classes);
-    let output = build(&dir, &csharp);
-    assert!(output.status.success(), "C# build failed: {}", log(&output));
-    let oracle = Command::new("dotnet")
-        .current_dir(&dir)
-        .arg("bin/Debug/net10.0/Oracle.dll")
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "C# execution failed: {}",
-        log(&oracle)
-    );
-    let expected = String::from_utf8(oracle.stdout).unwrap();
+    let expected = run_oracle(&dir, &csharp);
     let actual = super::check_rust("differential", &rust, Some(&main));
     assert_eq!(
         actual.lines().collect::<Vec<_>>(),
