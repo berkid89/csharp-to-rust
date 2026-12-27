@@ -110,3 +110,43 @@ This avoids a generic rewrite across statements, constant folding, flow and oper
 Require separate review of a versioned program API and argument representation. Generalize only its internal signature table to ordered scalar or read-only slice formals. A slice actual must be a bare current array parameter of exactly the same element type. Represent it as a checked caller parameter ordinal alongside scalar expression arguments. Do not squeeze a slice into `ExprKind::Call.arguments: Vec<Expr>`. Before implementation, approve a versioned call view and an emitter that interleaves arguments by source position.
 
 Evaluate arguments once from left to right. Forward a shared reborrow for the duration of the call, allowing the same slice twice. Scalar actuals retain normal coercions, flow and failure order. In `F(a, i++, a, a[i])` the final read sees the updated index. If an earlier read fails, no later argument or callee executes. Validate callee entry lengths under the same contract. Reuse forward resolution and cycle rejection. No escaping borrows, array results, writes, allocation, identity, nulls, overloads, external calls or by-reference arguments. Keep forwarding disabled until these rules and their tests are approved.
+
+### D5 review proposal
+
+Pending approval. Add only `arrays::v2::analyze_program(&str) -> Result<Program, Error>` and `arrays::v2::emit_program(&Program) -> String` plus borrowed inspection views. Require one class, at least one array input somewhere in the class, and distinct public static methods returning supported scalars. Permit scalar-only helpers. Defer void and standalone calls in this first expression-only call subset. Keep the CLI, scalar program and both single-method array APIs unchanged.
+
+#### Checked representation
+
+* An opaque program owns class metadata and methods in source order. Expose a borrowed program method view with names, attributes, ordered `ArrayParameter` inputs, result, body and accessor bindings. Do not hand out a standalone emittable v2 method whose dependencies could be lost.
+* Reuse the two-pass method collector and deterministic Rust name allocator. For the new path replace the scalar-only target signature internally with ordered `ParameterKind` entries. Collect all signatures before checking bodies. Resolve unqualified identifiers only, rejecting shadowing by a local, scalar or array parameter. Record caller-to-target edges by method ordinal even in lazy arms. Run the existing cycle check before returning any program. Distinguish local read helpers from method calls by checked origin.
+* Keep the public scalar `ExprKind::Call` shape. In program bodies its expression vector holds only the checked scalar children in source order. Attach private clone-preserving metadata to the expression for the target method ordinal and one slot per formal. A scalar slot indexes that vector. A slice slot records the caller parameter ordinal and element type. No duplicated expression trees, fabricated scalar values or name-based lookup.
+* Provide `v2::call(&Expr) -> Option<CallRef<'_>>` only for these marked nodes. Expose the target ordinal, result type and ordered non-exhaustive argument views `Scalar(&Expr)` or `Slice { caller_parameter, element }`. Enumerating the view gives the formal ordinal. All ordinals are zero-based across the full corresponding list. Consumers must use this view for full arity. Keep construction private and test cloning, especially copied loop updates. Review this projection before coding because a legacy expression walker sees only scalar children.
+
+#### Binding and execution
+
+Check arity first. Zip positional arguments with formals left to right. For a scalar, check once with incoming flow, apply existing widening and pass its outgoing flow to the next slot. For a slice, resolve a bare current array parameter with identical element type and leave flow unchanged. No element widening. Allow nested scalar-result calls outside indices. Preserve D3 restrictions inside indices.
+
+```csharp
+public class Example {
+    public static int Run(int i, int[] a) => Mix(a, i++, a, a[i]);
+    public static int Mix(int[] x, int old, int[] y, int next)
+        => x[old] + y.Length + next;
+}
+```
+
+For Run, target 1 has slots slice(1, int), scalar(0), slice(1, int), scalar(1). Emit the equivalent of the following Rust call at its original expression site, using allocated names and the existing checked reader.
+
+```rust
+self::mix(a, { let old = i; i = i32::wrapping_add(i, 1); old }, a, read(i))
+```
+
+Walk slots in order, using the existing scalar emitter and caller binding names. Passing a shared slice to a shared slice formal permits duplicate aliases without copying elements or requiring exclusive access. Each argument runs once. Do not hoist work across guards or into the callee. An argument fault prevents all subsequent evaluation and entry. After argument evaluation, each callee independently checks every slice length in formal order with checked i32 conversion, including unused and repeated slices. Retain checked signed indices and safe indexing. Rust panic and C# exception recovery differ.
+
+Reject wrong arity, named or optional arguments, ref/out/in, overloads, qualified or external calls, recursion, null/default, conditional slice selection, array locals, rebinding, mutation, allocation, escaping results, identity, covariance, jagged and multidimensional arrays. Keep non-null stable inputs for the entire call chain.
+
+#### Acceptance probes
+
+1. Compare Run(0, [4,7]) with Rust run(0, &[4,7]) for 13. Forward to a later method, reverse distinct inputs and verify a noncommutative result. Exercise all four element kinds, scalar widening, mangling collisions and a three-method chain. Assert the four slots above and reject forged IR.
+2. Use a helper returning its last scalar argument. Pass an empty slice twice and a constant to verify length-only use. Guard Run on empty input with a conditional returning 42 and require no access on the skipped path.
+3. For a helper whose body divides by a runtime zero, pass a negative read followed by an upper-bound read, then reverse them. Require the respective conversion or bounds panic in Rust. Roslyn must throw IndexOutOfRangeException in both cases. Replace the second read with runtime division by zero to distinguish first fault in C#. With valid arguments require the callee division fault. Compile before probing and isolate each failure. Check synthetic oversized lengths separately without forging a slice.
+4. Reject int[] to double[], a scalar in a slice slot and vice versa, a shadowed target, self and mutual cycles, and every escape form. Check legacy rejection and unchanged scalar output. Run generated Rust with warnings denied in both overflow modes and compare with the offline oracle, including signed zero bits and NaN classification. Keep default tests SDK-independent.
