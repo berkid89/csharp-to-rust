@@ -175,6 +175,7 @@ pub(crate) fn check_call<'src>(
                         )
                     })?;
                 slots.push(ArgumentSlot::Slice {
+                    rust_name: binding.rust_name.clone(),
                     caller_parameter: binding.ordinal,
                     element,
                 });

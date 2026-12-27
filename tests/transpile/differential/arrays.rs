@@ -48,6 +48,16 @@ class Program {
         }
     }
     static void Main() {
+        int[] pair={4,7};
+        Console.WriteLine($"{Forward.Run(0,pair)} {Forward.Guarded(Array.Empty<int>())} {Forward.Guarded(pair)} {Forward.Reverse(new[]{2},new[]{5})} {Forward.Empty(Array.Empty<int>())}");
+        foreach(double v in new[]{Forward.Relay(new[]{true},new[]{-0f},Array.Empty<double>()),Forward.Relay(new[]{false},Array.Empty<float>(),new[]{double.NaN}),Forward.Relay(new[]{false},Array.Empty<float>(),new[]{1.25})})
+            Console.WriteLine(double.IsNaN(v)?"NaN":BitConverter.DoubleToUInt64Bits(v).ToString("X16"));
+        foreach(var (i,j,late,division) in new[]{(-1,2,false,false),(2,-1,false,false),(-1,0,true,false),(0,1,false,true)}) {
+            try { if(late) Forward.Later(pair,i,0); else Forward.Fault(pair,i,j,0); }
+            catch(IndexOutOfRangeException) when(!division){Console.WriteLine("index");continue;}
+            catch(DivideByZeroException) when(division){Console.WriteLine("division");continue;}
+            throw new Exception("Expected forwarding fault");
+        }
         foreach(int[] sample in new int[][] {new int[0],new[]{7},new[]{-1,5,-8},new[]{int.MaxValue,1},new[]{int.MinValue,-1}})
             Console.WriteLine(DataSum.Sum(sample));
         int[] items={10,20,30,40,int.MinValue,int.MaxValue};
@@ -89,6 +99,21 @@ class Program {
 "#;
 
 const PROBES: &str = r#"
+let a=[4,7];
+println!("{} {} {} {} {}",run(0,&a),guarded(&[]),guarded(&a),reverse(&[2],&[5]),empty(&[]));
+for v in [relay(&[true],&[-0.0],&[]),relay(&[false],&[],&[f64::NAN]),relay(&[false],&[],&[1.25])]{
+println!("{}",if v.is_nan(){"NaN".into()}else{format!("{:016X}",v.to_bits())});
+}
+for (i,j,late,expected) in [(-1,2,false,"negative"),(2,-1,false,"upper"),(-1,0,true,"negative"),(0,1,false,"division")]{
+let payload=std::panic::catch_unwind(||if late{later(&a,i,0)}else{fault(&a,i,j,0)}).unwrap_err();
+let msg=payload.downcast_ref::<String>().map(String::as_str).or_else(||payload.downcast_ref::<&str>().copied()).unwrap();
+match expected {
+"negative"=>assert!(msg.starts_with("negative or unrepresentable array index:"),"{msg}"),
+"upper"=>assert_eq!(msg,"index out of bounds: the len is 2 but the index is 2"),
+_=>assert_eq!(msg,"C# integer division by zero or overflow")
+}
+println!("{}",if expected=="division"{"division"}else{"index"});
+}
 fn probe<T: Copy>(tag:&str, values:&[T], read:fn(&[T],i32)->T,
     count:fn(&[T],&[T])->i32, pick:fn(&[T],&[T],i32)->T, show:fn(T)->String)
 where T: std::panic::RefUnwindSafe {
@@ -169,6 +194,9 @@ fn array_boundaries() {
         let method = csharp_to_rust::arrays::v2::analyze_method(source).unwrap();
         rust.push_str(&csharp_to_rust::arrays::v2::emit_method(&method));
     }
+    csharp.push_str(crate::arrays::FORWARD);
+    let program = csharp_to_rust::arrays::v2::analyze_program(crate::arrays::FORWARD).unwrap();
+    rust.push_str(&csharp_to_rust::arrays::v2::emit_program(&program));
     let expected = super::run_oracle(&dir, &csharp);
     let lines: Vec<_> = expected.lines().collect();
     assert_eq!(

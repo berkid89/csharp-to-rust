@@ -1554,3 +1554,7 @@ pub fn sum(a: &[i32]) -> i32 {
     return total;
 }
 ```
+
+### Read-only array forwarding
+
+`arrays::v2::analyze_program` and `emit_program` support one class of scalar-returning public static methods with at least one array input. Unqualified positional calls in expressions may forward bare matching array parameters repeatedly. Arguments run left to right. The callee checks each slice length. Calls inside indices, recursion, standalone calls and array results remain unsupported. See [forward.cs](../examples/forward.cs).

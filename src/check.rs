@@ -84,7 +84,7 @@ pub(crate) struct LoopJumps<'src> {
 pub(crate) struct ArrayBinding {
     pub(crate) ordinal: usize,
     pub(crate) element: PrimitiveType,
-    rust_name: String,
+    pub(crate) rust_name: String,
 }
 
 pub(crate) struct Scope<'src> {

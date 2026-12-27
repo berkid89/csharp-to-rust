@@ -218,6 +218,7 @@ pub(crate) use crate::arrays::v2::{Access, Accessor};
 pub(crate) enum ArgumentSlot {
     Scalar(usize),
     Slice {
+        rust_name: String,
         caller_parameter: usize,
         element: PrimitiveType,
     },

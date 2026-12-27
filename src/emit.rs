@@ -83,7 +83,7 @@ pub(crate) fn indent(out: &mut String, depth: usize) {
     }
 }
 
-// A return or conditional arm already delimits its value. Nested casts still need grouping
+// A return, call argument or conditional arm already delimits its value. Nested casts still need grouping
 // before comparisons such as (x as f32) < y.
 pub(crate) fn emit_return_value(expr: &Expr, out: &mut String) {
     match &expr.kind {
@@ -116,11 +116,25 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
             }
             out.push_str(function);
             out.push('(');
-            for (i, arg) in arguments.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
+            if let Some(call) = &expr.program_call {
+                for (i, slot) in call.slots.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    match slot {
+                        crate::ir::ArgumentSlot::Scalar(index) => {
+                            emit_return_value(&arguments[*index], out)
+                        }
+                        crate::ir::ArgumentSlot::Slice { rust_name, .. } => out.push_str(rust_name),
+                    }
                 }
-                emit_expr(arg, out);
+            } else {
+                for (i, arg) in arguments.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    emit_expr(arg, out);
+                }
             }
             out.push(')');
         }

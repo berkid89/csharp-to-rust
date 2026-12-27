@@ -413,3 +413,58 @@ assert_eq!(choose_wide(&[],&[1.25],0,false),1.25);
         true,
     );
 }
+
+pub(super) const FORWARD: &str = include_str!("../../examples/forward.cs");
+#[test]
+fn checked_forwarding() {
+    use csharp_to_rust::{
+        arrays::v2::{self, ArgumentRef},
+        ir::Statement,
+    };
+    let p = v2::analyze_program(FORWARD).unwrap();
+    assert_eq!(p.class_name(), "Forward");
+    let run = p.methods().nth(2).unwrap();
+    assert_eq!(run.csharp_name(), "Run");
+    let [Statement::Return(expr)] = run.body() else {
+        panic!()
+    };
+    let call = v2::call(expr).unwrap();
+    assert_eq!(call.target(), 3);
+    assert_eq!(call.result_type(), PrimitiveType::I32);
+    let args = call.arguments().collect::<Vec<_>>();
+    assert!(matches!(
+        args.as_slice(),
+        [
+            ArgumentRef::Slice {
+                caller_parameter: 1,
+                element: PrimitiveType::I32
+            },
+            ArgumentRef::Scalar(_),
+            ArgumentRef::Slice {
+                caller_parameter: 1,
+                element: PrimitiveType::I32
+            },
+            ArgumentRef::Scalar(_)
+        ]
+    ));
+    assert!(csharp_to_rust::analyze_program(FORWARD).is_err());
+    assert!(v2::analyze_method(FORWARD).is_err());
+    let rust = format!("#![deny(warnings)]\n{}", v2::emit_program(&p));
+    assert_eq!(
+        rust.matches("array length exceeds Int32").count(),
+        p.methods()
+            .flat_map(|m| m.parameters())
+            .filter(|p| matches!(p.kind(), ParameterKind::ReadOnlyArray(_)))
+            .count()
+    );
+    for checks in [true, false] {
+        super::check_rust_with_overflow(
+            "forward",
+            &rust,
+            Some(
+                "assert_eq!(collision(&[2],&[5]),6);assert_eq!(run(0,&[4,7]),13);assert_eq!(guarded(&[]),42);assert_eq!(reverse(&[2],&[5]),3);assert_eq!(empty(&[]),7);",
+            ),
+            checks,
+        );
+    }
+}

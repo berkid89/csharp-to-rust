@@ -197,6 +197,10 @@ Separate from the program inventory, `analyze_array_method` and `emit_array_meth
 ```rust
 {rust}```"#
     )?;
+    writeln!(
+        out,
+        "\n### Read-only array forwarding\n\n`arrays::v2::analyze_program` and `emit_program` support one class of scalar-returning public static methods with at least one array input. Unqualified positional calls in expressions may forward bare matching array parameters repeatedly. Arguments run left to right. The callee checks each slice length. Calls inside indices, recursion, standalone calls and array results remain unsupported. See [forward.cs](../examples/forward.cs)."
+    )?;
     Ok(out)
 }
 

@@ -115,9 +115,132 @@ pub fn analyze_method(source: &str) -> Result<Method, Error> {
     Ok(check_body(h, source)?.0)
 }
 
-// Private until emission can interleave checked slices and scalar children.
-#[cfg_attr(not(test), allow(dead_code))]
-fn check_program(source: &str) -> Result<Vec<Method>, Error> {
+/// Checked class with at least one read-only slice input.
+///
+/// ```compile_fail
+/// use csharp_to_rust::arrays::v2::Program;
+/// fn forge(p:&mut Program){p.methods.clear();}
+/// ```
+#[derive(Debug)]
+pub struct Program {
+    class_name: String,
+    methods: Vec<Method>,
+}
+impl Program {
+    /// Source class identifier.
+    pub fn class_name(&self) -> &str {
+        &self.class_name
+    }
+    /// Methods in declaration order. Only the complete program can be emitted.
+    pub fn methods(&self) -> impl ExactSizeIterator<Item = MethodRef<'_>> {
+        self.methods.iter().map(MethodRef)
+    }
+}
+/// A method borrowed from its defining program.
+#[derive(Debug, Clone, Copy)]
+pub struct MethodRef<'a>(&'a Method);
+
+impl<'a> MethodRef<'a> {
+    /// Original method identifier.
+    pub fn csharp_name(&self) -> &'a str {
+        &self.0.csharp_name
+    }
+    /// Generated function identifier.
+    pub fn rust_name(&self) -> &'a str {
+        &self.0.rust_name
+    }
+    /// Source attributes in order.
+    pub fn attributes(&self) -> &'a [String] {
+        &self.0.attributes
+    }
+    /// All inputs in source order.
+    pub fn parameters(&self) -> &'a [ArrayParameter] {
+        &self.0.parameters
+    }
+    /// Checked scalar result.
+    pub fn return_type(&self) -> PrimitiveType {
+        self.0.result
+    }
+    /// Statements after lowering reads to local names and calls. See [read].
+    pub fn body(&self) -> &'a [Statement] {
+        &self.0.body
+    }
+    /// Local bindings used by the body.
+    pub fn accessors(&self) -> &'a [Accessor] {
+        &self.0.accessors
+    }
+}
+/// One checked actual in formal order.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum ArgumentRef<'a> {
+    /// Checked scalar after coercion.
+    Scalar(&'a Expr),
+    /// Shared input of the caller.
+    Slice {
+        /// Zero-based position among all caller inputs.
+        caller_parameter: usize,
+        /// Exact element type.
+        element: PrimitiveType,
+    },
+}
+/// A same-class call. Legacy expression walkers visit only the scalar children.
+#[derive(Debug, Clone, Copy)]
+pub struct CallRef<'a> {
+    info: &'a crate::ir::ProgramCall,
+    children: &'a [Expr],
+    result: PrimitiveType,
+}
+impl<'a> CallRef<'a> {
+    /// Zero-based declaration ordinal.
+    pub fn target(&self) -> usize {
+        self.info.target
+    }
+    /// Scalar result before any surrounding conversion.
+    pub fn result_type(&self) -> PrimitiveType {
+        self.result
+    }
+    /// All arguments in evaluation order, including repeated slices.
+    pub fn arguments(&self) -> impl ExactSizeIterator<Item = ArgumentRef<'a>> {
+        let children = self.children;
+        self.info.slots.iter().map(move |slot| match slot {
+            crate::ir::ArgumentSlot::Scalar(i) => ArgumentRef::Scalar(&children[*i]),
+            crate::ir::ArgumentSlot::Slice {
+                caller_parameter,
+                element,
+                ..
+            } => ArgumentRef::Slice {
+                caller_parameter: *caller_parameter,
+                element: *element,
+            },
+        })
+    }
+}
+/// Identify a program call by checked metadata, excluding local array readers.
+pub fn call(expr: &Expr) -> Option<CallRef<'_>> {
+    let info = expr.program_call.as_deref()?;
+    let ExprKind::Call { arguments, .. } = expr.kind() else {
+        unreachable!()
+    };
+    Some(CallRef {
+        info,
+        children: arguments,
+        result: expr.ty(),
+    })
+}
+/// Emit all functions in declaration order with shared slice parameters.
+pub fn emit_program(program: &Program) -> String {
+    program
+        .methods
+        .iter()
+        .map(emit_method)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Check one class of scalar-returning public static methods with positional
+/// same-class calls and at least one array input. Cycles are rejected.
+pub fn analyze_program(source: &str) -> Result<Program, Error> {
     let tree = crate::check::parse(source)?;
     let class = crate::features::method::single_class(tree.root_node())?;
     let headers = crate::features::arrays::program_headers(class, source)?;
@@ -129,7 +252,13 @@ fn check_program(source: &str) -> Result<Vec<Method>, Error> {
         edges.push(targets);
     }
     crate::features::calls::reject_cycles(&edges, class)?;
-    Ok(methods)
+    let name = class
+        .child_by_field_name("name")
+        .ok_or_else(|| "missing class name".to_string())?;
+    Ok(Program {
+        class_name: crate::check::node_text(name, source).into(),
+        methods,
+    })
 }
 
 fn check_body<'src>(
@@ -176,13 +305,14 @@ mod tests {
  public static double Run(int i,int[] a)=>Mix(a,i++,a,a[i]);
  public static double Mix(int[] x,double old,int[] y,int next)=>old+next;
 }";
-        let methods = check_program(source).unwrap();
+        let methods = analyze_program(source).unwrap().methods;
         assert!(methods[0].parameters[0].is_mutable());
         let [Statement::Return(expr)] = methods[0].body() else {
             panic!()
         };
         let copy = expr.clone();
         let slice = Slice {
+            rust_name: "a".into(),
             caller_parameter: 1,
             element: PrimitiveType::I32,
         };
@@ -216,7 +346,7 @@ public static int G(int i)=>i;
 }}"
             )
         };
-        check_program(&source("return F(x=1,a,G(x));")).unwrap();
+        analyze_program(&source("return F(x=1,a,G(x));")).unwrap();
         for body in [
             "return F(x,a,x=1);",
             "return F(1,b,2);",
@@ -236,8 +366,8 @@ public static int G(int i)=>i;
             "return a;",
             "return F(1.5,a,2);",
         ] {
-            assert!(check_program(&source(body)).is_err(), "{body}");
+            assert!(analyze_program(&source(body)).is_err(), "{body}");
         }
-        assert!(check_program("class C {public static int A(int[] a)=>true?1:B(a);public static int B(int[] a)=>A(a);}").is_err());
+        assert!(analyze_program("class C {public static int A(int[] a)=>true?1:B(a);public static int B(int[] a)=>A(a);}").is_err());
     }
 }

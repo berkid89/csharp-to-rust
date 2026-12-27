@@ -101,6 +101,20 @@ let rust = v2::emit_method(&checked);
 
 Inspect `checked.accessors()` for generated bindings. When walking `checked.body()`, use `v2::read(expr)` for the operation, zero-based parameter position and optional checked index. Use `expr.ty()` for the read type. Scalar conversions can surround the read. Guards evaluate lazily. The same slice contract and bounds failures apply. Array operations inside indices and method calls remain unsupported.
 
+### Forward read-only arrays within a class
+
+Use the [forwarding example](examples/forward.cs) with the opt-in program API.
+
+```rust
+use csharp_to_rust::arrays::v2;
+let program = v2::analyze_program(include_str!("examples/forward.cs")).unwrap();
+let rust = v2::emit_program(&program);
+```
+
+Use one class of distinct public static scalar-returning methods with at least one array input across the class. Scalar helpers and forward references are allowed. Call methods by unqualified name in expressions. Pass bare array parameters of the exact element type, including the same slice twice. Scalar arguments run once from left to right. Each callee checks every incoming length. Calls inside indices, recursion, standalone calls, writes to arrays and array results are unsupported.
+
+Inspect `program.methods()` in source order. For a checked call use `v2::call(expr)` and its `arguments()` iterator for full positional order. Legacy expression walkers see only scalar children. Target and caller parameter positions are zero-based. Local readers remain identifiable through `v2::read`.
+
 ## Structured diagnostics
 
 Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.

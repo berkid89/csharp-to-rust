@@ -150,8 +150,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020D5b | P3 | Done after D5a | Checked argument slots**
   - Check scalar flow, exact slice bindings and cycles. Test cloned slots, duplicate aliases, mismatches and escape rejection.
   - Private checker verified with cloned ordered slots, scalar flow and widening, duplicate aliases, invalid argument forms and cycles. All 101 default tests, 10 doctests, both existing offline suites, CLI smoke checks and standard gates passed. Forwarding execution awaits D5c.
-- [ ] **CS2RS-020D5c | P3 | Depends on D5b | Program emission and conformance**
+- [x] **CS2RS-020D5c | P3 | Done after D5b | Program emission and conformance**
   - Verify ordered emission, callee checks, guarded calls and first faults with the D5 probes before exposing the versioned API. Require compatibility and offline differential gates.
+  - Verified borrowed views, scalar and slice order, duplicate aliases, guards, name collisions, first faults and callee length checks. Generated Rust ran with warnings denied in both overflow modes. Both offline suites passed. CLI remains scalar-only.
 - [ ] **CS2RS-020E | P3 | Design first | Depends on 020 review - Mutation and reference semantics**
   - Specify identity, nullability, alias-observable writes and rebinding using same-array counterexamples. No automatic exclusive borrows.
 - [ ] **CS2RS-020F | P3 | Design first | Depends on 020E - Allocation and escaping arrays**

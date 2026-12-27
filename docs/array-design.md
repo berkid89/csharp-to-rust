@@ -53,7 +53,7 @@ Design mutation independently. For example, `a[0] = 1; return b[0];` observes al
 
 ## CS2RS-020D composition proposal
 
-The D1-D3 composition path is available through `arrays::v2`. The original array API still checks direct returns only. Forwarding remains deferred.
+The D1-D3 composition path is available through `arrays::v2`. The original array API still checks direct returns only. See D5 for program forwarding.
 
 ### First end-to-end example
 
@@ -109,11 +109,11 @@ This avoids a generic rewrite across statements, constant folding, flow and oper
 
 Require separate review of a versioned program API and argument representation. Generalize only its internal signature table to ordered scalar or read-only slice formals. A slice actual must be a bare current array parameter of exactly the same element type. Represent it as a checked caller parameter ordinal alongside scalar expression arguments. Do not squeeze a slice into `ExprKind::Call.arguments: Vec<Expr>`. Before implementation, approve a versioned call view and an emitter that interleaves arguments by source position.
 
-Evaluate arguments once from left to right. Forward a shared reborrow for the duration of the call, allowing the same slice twice. Scalar actuals retain normal coercions, flow and failure order. In `F(a, i++, a, a[i])` the final read sees the updated index. If an earlier read fails, no later argument or callee executes. Validate callee entry lengths under the same contract. Reuse forward resolution and cycle rejection. No escaping borrows, array results, writes, allocation, identity, nulls, overloads, external calls or by-reference arguments. Keep forwarding disabled until these rules and their tests are approved.
+Evaluate arguments once from left to right. Forward a shared reborrow for the duration of the call, allowing the same slice twice. Scalar actuals retain normal coercions, flow and failure order. In `F(a, i++, a, a[i])` the final read sees the updated index. If an earlier read fails, no later argument or callee executes. Validate callee entry lengths under the same contract. Reuse forward resolution and cycle rejection. No escaping borrows, array results, writes, allocation, identity, nulls, overloads, external calls or by-reference arguments. Forwarding is enabled only in the reviewed v2 program API.
 
 ### D5 review proposal
 
-Approved at `8218d84`. D5a and D5b implement internal signatures and checked call slots. Public analysis and emission await D5c. Add only `arrays::v2::analyze_program(&str) -> Result<Program, Error>` and `arrays::v2::emit_program(&Program) -> String` plus borrowed inspection views. Require one class, at least one array input somewhere in the class, and distinct public static methods returning supported scalars. Permit scalar-only helpers. Defer void and standalone calls in this first expression-only call subset. Keep the CLI, scalar program and both single-method array APIs unchanged.
+Approved at `8218d84`. D5a and D5b implement internal signatures and checked call slots. D5c exposes checked program analysis, borrowed views and emission. Add only `arrays::v2::analyze_program(&str) -> Result<Program, Error>` and `arrays::v2::emit_program(&Program) -> String` plus borrowed inspection views. Require one class, at least one array input somewhere in the class, and distinct public static methods returning supported scalars. Permit scalar-only helpers. Defer void and standalone calls in this first expression-only call subset. Keep the CLI, scalar program and both single-method array APIs unchanged.
 
 #### Checked representation
 
