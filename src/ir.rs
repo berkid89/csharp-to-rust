@@ -214,10 +214,26 @@ impl Statement {
 
 pub(crate) use crate::arrays::v2::{Access, Accessor};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ArgumentSlot {
+    Scalar(usize),
+    Slice {
+        caller_parameter: usize,
+        element: PrimitiveType,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProgramCall {
+    pub(crate) target: usize,
+    pub(crate) slots: Vec<ArgumentSlot>,
+}
+
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub(crate) access: Option<Access>,
+    pub(crate) program_call: Option<Box<ProgramCall>>,
     pub(crate) kind: ExprKind,
     pub(crate) ty: PrimitiveType,
 }
@@ -238,6 +254,7 @@ impl Expr {
             ty,
             kind,
             access: None,
+            program_call: None,
         }
     }
 

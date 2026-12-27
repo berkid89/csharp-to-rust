@@ -9,7 +9,7 @@ use crate::check::{
     unsupported_expression,
 };
 use crate::features::types::coerce;
-use crate::ir::{Expr, ExprKind, ParameterKind};
+use crate::ir::{ArgumentSlot, Expr, ExprKind, ParameterKind, ProgramCall};
 use crate::{Error, PrimitiveType};
 
 pub(crate) struct Target {
@@ -23,6 +23,7 @@ pub(crate) type Table = HashMap<String, Target>;
 
 #[derive(Default)]
 pub(crate) struct Calls {
+    pub(crate) array_program: bool,
     pub table: Rc<Table>,
     pub targets: RefCell<HashSet<usize>>,
 }
@@ -133,11 +134,16 @@ pub(crate) fn check_call<'src>(
             ),
         ));
     }
+    // Composition is temporarily disabled while checking a scalar-only index.
+    if scope.calls.array_program && (statement || !scope.composition.get()) {
+        return Err(unsupported());
+    }
+    let mut slots = scope
+        .calls
+        .array_program
+        .then(|| Vec::with_capacity(args.len()));
     let mut arguments = Vec::with_capacity(args.len());
-    for (arg, &ty) in args.into_iter().zip(&target.parameters) {
-        let ParameterKind::Scalar(ty) = ty else {
-            return Err(unsupported());
-        };
+    for (arg, &formal) in args.into_iter().zip(&target.parameters) {
         // Ref, out, in and named arguments also have non-expression tokens.
         let mut cursor = arg.walk();
         let mut parts = arg.children(&mut cursor).filter(|n| !n.is_extra());
@@ -147,22 +153,50 @@ pub(crate) fn check_call<'src>(
         if arg.kind() != "argument" || !value.is_named() {
             return Err(unsupported());
         }
-        let checked = check_expression(value, source, scope, flow, needs_mut)?;
-        flow = checked.after();
-        arguments.push(coerce(checked.expr, ty, value)?);
+        match formal {
+            ParameterKind::Scalar(ty) => {
+                let checked = check_expression(value, source, scope, flow, needs_mut)?;
+                flow = checked.after();
+                if let Some(slots) = &mut slots {
+                    slots.push(ArgumentSlot::Scalar(arguments.len()));
+                }
+                arguments.push(coerce(checked.expr, ty, value)?);
+            }
+            ParameterKind::ReadOnlyArray(element) => {
+                let slots = slots.as_mut().ok_or_else(unsupported)?;
+                let binding = (value.kind() == "identifier")
+                    .then(|| scope.array(node_text(value, source)))
+                    .flatten()
+                    .filter(|a| a.element == element)
+                    .ok_or_else(|| {
+                        Error::type_error(
+                            value,
+                            format!("expected a matching array parameter at {}", location(value)),
+                        )
+                    })?;
+                slots.push(ArgumentSlot::Slice {
+                    caller_parameter: binding.ordinal,
+                    element,
+                });
+            }
+        }
     }
     scope.record_call(name);
     scope.calls.targets.borrow_mut().insert(target.index);
-    Ok(Checked::value(
-        Expr::new(
-            target.result,
-            ExprKind::Call {
-                function: target.rust_name.clone(),
-                arguments,
-            },
-        ),
-        flow,
-    ))
+    let mut expr = Expr::new(
+        target.result,
+        ExprKind::Call {
+            function: target.rust_name.clone(),
+            arguments,
+        },
+    );
+    expr.program_call = slots.map(|slots| {
+        Box::new(ProgramCall {
+            target: target.index,
+            slots,
+        })
+    });
+    Ok(Checked::value(expr, flow))
 }
 
 // Remove callers with no incoming edges. A remaining cycle is direct or mutual recursion.

@@ -113,7 +113,7 @@ Evaluate arguments once from left to right. Forward a shared reborrow for the du
 
 ### D5 review proposal
 
-Approved at `8218d84`. Only internal signatures are implemented in D5a. Add only `arrays::v2::analyze_program(&str) -> Result<Program, Error>` and `arrays::v2::emit_program(&Program) -> String` plus borrowed inspection views. Require one class, at least one array input somewhere in the class, and distinct public static methods returning supported scalars. Permit scalar-only helpers. Defer void and standalone calls in this first expression-only call subset. Keep the CLI, scalar program and both single-method array APIs unchanged.
+Approved at `8218d84`. D5a and D5b implement internal signatures and checked call slots. Public analysis and emission await D5c. Add only `arrays::v2::analyze_program(&str) -> Result<Program, Error>` and `arrays::v2::emit_program(&Program) -> String` plus borrowed inspection views. Require one class, at least one array input somewhere in the class, and distinct public static methods returning supported scalars. Permit scalar-only helpers. Defer void and standalone calls in this first expression-only call subset. Keep the CLI, scalar program and both single-method array APIs unchanged.
 
 #### Checked representation
 

@@ -162,6 +162,7 @@ pub(crate) fn check_operand<'src>(
     Ok(Checked::value(
         Expr {
             access: Some(access),
+            program_call: None,
             ty,
             kind,
         },
@@ -231,8 +232,6 @@ pub(crate) fn header<'tree, 'src>(
     method_header(class, method, source)
 }
 
-// Internal first pass until checked slice arguments and emission are ready.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn program_headers<'tree, 'src>(
     class: Node<'tree>,
     source: &'src str,
@@ -255,6 +254,7 @@ pub(crate) fn program_headers<'tree, 'src>(
     let table = targets.finish();
     for h in &mut headers {
         h.scope.calls.table = table.clone();
+        h.scope.calls.array_program = true;
     }
     Ok(headers)
 }

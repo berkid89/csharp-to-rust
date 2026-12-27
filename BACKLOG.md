@@ -147,8 +147,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020D5a | P3 | Done after D5 approval | Internal signatures**
   - Collect mixed ordered signatures and resolve forward targets. Test source ordinals, shadowing, collisions and duplicate rejection. No public entry point.
   - Verified 99 default tests, 10 doctests, both offline suites, formatting, generated docs, Clippy and CLI scalar success and array rejection. Mixed signatures remain internal.
-- [ ] **CS2RS-020D5b | P3 | Depends on D5a | Checked argument slots**
+- [x] **CS2RS-020D5b | P3 | Done after D5a | Checked argument slots**
   - Check scalar flow, exact slice bindings and cycles. Test cloned slots, duplicate aliases, mismatches and escape rejection.
+  - Private checker verified with cloned ordered slots, scalar flow and widening, duplicate aliases, invalid argument forms and cycles. All 101 default tests, 10 doctests, both existing offline suites, CLI smoke checks and standard gates passed. Forwarding execution awaits D5c.
 - [ ] **CS2RS-020D5c | P3 | Depends on D5b | Program emission and conformance**
   - Verify ordered emission, callee checks, guarded calls and first faults with the D5 probes before exposing the versioned API. Require compatibility and offline differential gates.
 - [ ] **CS2RS-020E | P3 | Design first | Depends on 020 review - Mutation and reference semantics**
