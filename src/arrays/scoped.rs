@@ -28,7 +28,7 @@ impl Program {
         self.0.methods().map(MethodRef)
     }
 }
-/// Check a class allowing explicit T[] locals initialized by new T[n].
+/// Check a class allowing explicit `T[]` locals initialized by `new T[n]`.
 /// Lengths are signed decimal int literals or assigned int variables.
 pub fn analyze_program(source: &str) -> Result<Program, Error> {
     v2::check_with_locals(source, true, true).map(Program)

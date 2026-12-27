@@ -8,7 +8,6 @@ description = "Transpile a small subset of C# into equivalent Rust."
 readme = "README.md"
 repository = "https://github.com/berkid89/csharp-to-rust"
 documentation = "https://docs.rs/csharp-to-rust"
-homepage = "https://github.com/berkid89/csharp-to-rust"
 authors = ["Daniel Berki <berkid89@gmail.com>"]
 keywords = ["csharp", "transpiler", "codegen", "source-to-source"]
 categories = ["compilers", "development-tools", "parser-implementations"]
