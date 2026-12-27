@@ -230,9 +230,17 @@ pub(crate) struct ProgramCall {
     pub(crate) slots: Vec<ArgumentSlot>,
 }
 
+// The checked index and RHS are the two scalar children of the store operation.
+#[derive(Debug, Clone)]
+pub(crate) struct ElementPlace {
+    pub(crate) parameter: usize,
+    pub(crate) element: PrimitiveType,
+}
+
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
 pub struct Expr {
+    pub(crate) store: Option<ElementPlace>,
     pub(crate) access: Option<Access>,
     pub(crate) program_call: Option<Box<ProgramCall>>,
     pub(crate) kind: ExprKind,
@@ -254,6 +262,7 @@ impl Expr {
         Self {
             ty,
             kind,
+            store: None,
             access: None,
             program_call: None,
         }

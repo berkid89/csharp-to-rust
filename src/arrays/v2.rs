@@ -241,12 +241,17 @@ pub fn emit_program(program: &Program) -> String {
 /// Check one class of scalar-returning public static methods with positional
 /// same-class calls and at least one array input. Cycles are rejected.
 pub fn analyze_program(source: &str) -> Result<Program, Error> {
+    check_program(source, false)
+}
+
+fn check_program(source: &str, cells: bool) -> Result<Program, Error> {
     let tree = crate::check::parse(source)?;
     let class = crate::features::method::single_class(tree.root_node())?;
     let headers = crate::features::arrays::program_headers(class, source)?;
     let mut methods = Vec::with_capacity(headers.len());
     let mut edges = Vec::with_capacity(headers.len());
-    for h in headers {
+    for mut h in headers {
+        h.scope.cell_arrays = cells;
         let (method, targets) = check_body(h, source)?;
         methods.push(method);
         edges.push(targets);
@@ -285,7 +290,17 @@ fn check_body<'src>(
 }
 /// Emit a Rust function taking shared slices. Invalid lengths and indices panic.
 pub fn emit_method(m: &Method) -> String {
-    let mut out = emit_header(&m.rust_name, &m.parameters, m.result, None, &m.accessors);
+    emit_body(m, false)
+}
+fn emit_body(m: &Method, cells: bool) -> String {
+    let mut out = emit_header(
+        &m.rust_name,
+        &m.parameters,
+        m.result,
+        None,
+        &m.accessors,
+        cells,
+    );
     crate::emit::emit_statements(&m.body, &mut out, 1);
     out.push_str("}\n");
     out
@@ -371,3 +386,6 @@ public static int G(int i)=>i;
         assert!(analyze_program("class C {public static int A(int[] a)=>true?1:B(a);public static int B(int[] a)=>A(a);}").is_err());
     }
 }
+
+#[cfg(test)]
+mod stores;

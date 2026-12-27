@@ -153,11 +153,12 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020D5c | P3 | Done after D5b | Program emission and conformance**
   - Verify ordered emission, callee checks, guarded calls and first faults with the D5 probes before exposing the versioned API. Require compatibility and offline differential gates.
   - Verified borrowed views, scalar and slice order, duplicate aliases, guards, name collisions, first faults and callee length checks. Generated Rust ran with warnings denied in both overflow modes. Both offline suites passed. CLI remains scalar-only.
-- [x] **CS2RS-020E | P3 | Design drafted, review pending | Depends on 020 review - Mutation and reference semantics**
+- [x] **CS2RS-020E | P3 | Design approved at 1f29667 | Depends on 020 review - Mutation and reference semantics**
   - Specify identity, nullability, alias-observable writes and rebinding using same-array counterexamples. No automatic exclusive borrows.
-  - [Mutation design and verified host probes](docs/array-design.md#cs2rs-020e-mutation-design). Review shared Cell inputs, caller alias obligations, fault timing and opt-in v3 boundary before implementation.
-- [ ] **CS2RS-020E1 | P3 | Requires E approval - Checked element stores**
+  - [Mutation design and verified host probes](docs/array-design.md#cs2rs-020e-mutation-design). Approved shared Cell inputs, caller alias obligations, fault timing and the opt-in v3 host boundary.
+- [x] **CS2RS-020E1 | P3 | Done after E approval - Checked element stores**
   - Private places, exact scalar stores, caller adaptation and alias tests. Check diagnostics and legacy rejection.
+  - Verified private statement stores with exact element types, RHS effects before bounds faults, aliasing and diagnostics. Generated Rust passed in both overflow modes. Public paths remain closed. Full mutation comparisons await E3.
 - [ ] **CS2RS-020E2 | P3 | Depends on E1 - Mutation expressions**
   - Verify nested alias writes, returned values, compound capture and updates against the E probes.
 - [ ] **CS2RS-020E3 | P3 | Depends on E2 and API review - Host conformance**

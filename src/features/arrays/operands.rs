@@ -19,7 +19,7 @@ fn checked(method: &str) -> Result<(Vec<Statement>, Vec<Accessor>, String), Erro
         p.mutable = writes.contains(&p.rust_name);
     }
     let accessors = scope.accessors.into_inner();
-    let mut out = emit_header(&rust_name, &parameters, result, None, &accessors);
+    let mut out = emit_header(&rust_name, &parameters, result, None, &accessors, false);
     crate::emit::emit_statements(&statements, &mut out, 1);
     out.push_str("}\n");
     Ok((statements, accessors, out))

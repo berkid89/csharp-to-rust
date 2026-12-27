@@ -88,6 +88,7 @@ pub(crate) struct ArrayBinding {
 }
 
 pub(crate) struct Scope<'src> {
+    pub(crate) cell_arrays: bool,
     pub(crate) composition: Cell<bool>,
     pub(crate) accessors: RefCell<Vec<Accessor>>,
     arrays: HashMap<&'src str, ArrayBinding>,
@@ -99,6 +100,7 @@ pub(crate) struct Scope<'src> {
 impl<'src> Scope<'src> {
     pub(crate) fn new() -> Self {
         Self {
+            cell_arrays: false,
             composition: Cell::new(false),
             accessors: RefCell::default(),
             arrays: HashMap::new(),
@@ -532,6 +534,14 @@ pub(crate) fn check_effect<'src>(
     needs_mut: &mut HashSet<String>,
 ) -> Result<Statement, Error> {
     let inner = concrete(inner);
+    if scope.cell_arrays
+        && inner.kind() == "assignment_expression"
+        && inner
+            .child_by_field_name("left")
+            .is_some_and(|n| n.kind() == "element_access_expression")
+    {
+        return crate::features::arrays::check_store(inner, source, scope, flow, needs_mut);
+    }
     if inner.kind() == "invocation_expression" {
         let checked = check_call(inner, source, scope, flow.clone(), needs_mut, true)?;
         *flow = checked.after();

@@ -110,6 +110,18 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
             function,
             arguments,
         } => {
+            if let Some(place) = &expr.store {
+                debug_assert_eq!(place.element, arguments[1].ty());
+                // Tuple operands run left to right before any temporary is in scope.
+                // In particular a failed destination check cannot skip RHS effects.
+                let dest = format!("destination_{}", place.parameter);
+                out.push_str(&format!("{{ let ({dest}, index, value) = ({function}, "));
+                emit_return_value(&arguments[0], out);
+                out.push_str(", ");
+                emit_return_value(&arguments[1], out);
+                out.push_str(&format!(r#"); {dest}[usize::try_from(index).expect("negative or unrepresentable array index")].set(value); }}"#));
+                return;
+            }
             // Module qualification prevents shadowing by snake_case bindings.
             if !matches!(expr.access, Some(crate::ir::Access::Index(_))) {
                 out.push_str("self::");

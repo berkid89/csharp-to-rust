@@ -153,7 +153,7 @@ Reject wrong arity, named or optional arguments, ref/out/in, overloads, qualifie
 
 ## CS2RS-020E mutation design
 
-Proposal for review only. Keep the CLI, scalar APIs, direct reads and v2 programs unchanged. Add a separate opt-in `arrays::v3::analyze_program` and `emit_program` for single-threaded host execution. Start from D5's class, signature and call restrictions. Accept stable, non-null, zero-based one-dimensional arrays of int, float, double and bool with scalar results. No new array creation, resizing, null/default, identity or equality, rebinding, array locals, escaping results, ref/out/in, covariance, partial views, pointers or concurrent access. C# array identity matters for shared storage even though source identity tests remain excluded.
+Host model approved at `1f29667`. E1 supports simple stores internally only. Public exposure awaits E3 review. Keep the CLI, scalar APIs, direct reads and v2 programs unchanged. Add a separate opt-in `arrays::v3::analyze_program` and `emit_program` for single-threaded host execution. Start from D5's class, signature and call restrictions. Accept stable, non-null, zero-based one-dimensional arrays of int, float, double and bool with scalar results. No new array creation, resizing, null/default, identity or equality, rebinding, array locals, escaping results, ref/out/in, covariance, partial views, pointers or concurrent access. C# array identity matters for shared storage even though source identity tests remain excluded.
 
 ### Representation and caller contract
 

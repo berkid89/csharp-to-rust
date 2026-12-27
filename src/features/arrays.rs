@@ -110,6 +110,73 @@ fn read<'tree>(expr: Node<'tree>, source: &str, scope: &Scope) -> Result<Read<'t
     })
 }
 
+pub(crate) fn check_store<'src>(
+    node: Node,
+    source: &'src str,
+    scope: &Scope<'src>,
+    flow: &mut Flow<'src>,
+    writes: &mut HashSet<String>,
+) -> Result<crate::ir::Statement, Error> {
+    let field = |key| {
+        node.child_by_field_name(key)
+            .ok_or_else(|| Error::unsupported(node, "incomplete element assignment".to_string()))
+    };
+    let op = field("operator")?;
+    if node_text(op, source) != "=" {
+        return Err(Error::unsupported(
+            op,
+            format!("expected simple element assignment at {}", location(op)),
+        ));
+    }
+    let left = field("left")?;
+    let receiver = significant_children(left)
+        .first()
+        .copied()
+        .ok_or_else(|| bad_read(left))?;
+    let array = scope
+        .array(node_text(receiver, source))
+        .filter(|_| receiver.kind() == "identifier")
+        .ok_or_else(|| {
+            Error::unsupported(
+                receiver,
+                format!(
+                    "expected an array parameter as store receiver at {}",
+                    location(receiver)
+                ),
+            )
+        })?;
+    let Read::Index {
+        parameter,
+        element,
+        value,
+    } = read(left, source, scope).map_err(|_| {
+        Error::unsupported(
+            left,
+            format!(
+                "expected a single element store target at {}",
+                location(left)
+            ),
+        )
+    })?
+    else {
+        return Err(bad_read(left));
+    };
+    let index = check_index(value, source, scope, flow.clone(), writes)?;
+    let right = field("right")?;
+    let rhs = check_expression(right, source, scope, index.after(), writes)?;
+    expect_type(rhs.expr.ty, element, right)?;
+    *flow = rhs.after();
+    let mut expr = Expr::new(
+        PrimitiveType::Unit,
+        ExprKind::Call {
+            function: array.rust_name.clone(),
+            arguments: vec![index.expr, rhs.expr],
+        },
+    );
+    expr.store = Some(crate::ir::ElementPlace { parameter, element });
+    Ok(crate::ir::Statement::Expression(expr))
+}
+
 fn check_index<'src>(
     value: Node,
     source: &'src str,
@@ -161,6 +228,7 @@ pub(crate) fn check_operand<'src>(
     };
     Ok(Checked::value(
         Expr {
+            store: None,
             access: Some(access),
             program_call: None,
             ty,
@@ -340,6 +408,7 @@ pub(crate) fn emit_header(
     result: PrimitiveType,
     direct_length: Option<usize>,
     accessors: &[Accessor],
+    cells: bool,
 ) -> String {
     let mut out = format!("pub fn {name}(");
     for (i, p) in parameters.iter().enumerate() {
@@ -352,6 +421,9 @@ pub(crate) fn emit_header(
         write!(out, "{}: ", p.rust_name).unwrap();
         match p.kind {
             ParameterKind::Scalar(ty) => out.push_str(ty.rust()),
+            ParameterKind::ReadOnlyArray(ty) if cells => {
+                write!(out, "&[::core::cell::Cell<{}>]", ty.rust()).unwrap()
+            }
             ParameterKind::ReadOnlyArray(ty) => write!(out, "&[{}]", ty.rust()).unwrap(),
         }
     }
@@ -379,7 +451,8 @@ pub(crate) fn emit_header(
             let reader = &accessor.name;
             let arg = unique_name("index".into(), |name| name == array);
             let ty = accessor.result.rust();
-            writeln!(out,r#"    let {reader} = |{arg}: i32| -> {ty} {{ {array}[usize::try_from({arg}).expect("negative or unrepresentable array index")] }};"#).unwrap();
+            let load = if cells { ".get()" } else { "" };
+            writeln!(out,r#"    let {reader} = |{arg}: i32| -> {ty} {{ {array}[usize::try_from({arg}).expect("negative or unrepresentable array index")]{load} }};"#).unwrap();
         }
     }
     out
@@ -396,6 +469,7 @@ pub(crate) fn emit(method: &ArrayMethod) -> String {
         method.result,
         direct_length,
         &[],
+        false,
     );
     match &method.body {
         ArrayBody::Length { parameter } => {
