@@ -249,6 +249,7 @@ pub(crate) struct ElementPlace {
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
 pub struct Expr {
+    pub(crate) allocation: Option<Box<crate::features::scratch::Binding>>,
     pub(crate) store: Option<ElementPlace>,
     pub(crate) access: Option<Access>,
     pub(crate) program_call: Option<Box<ProgramCall>>,
@@ -271,6 +272,7 @@ impl Expr {
         Self {
             ty,
             kind,
+            allocation: None,
             store: None,
             access: None,
             program_call: None,

@@ -165,11 +165,12 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020E3 | P3 | Done after E2 and API review - Host conformance**
   - Gate public exposure on offline Roslyn comparisons, fault order, final buffers and both Rust overflow modes.
   - Exposed opaque v3 programs and typed mutation, parameter and call views after private Rust/Roslyn agreement. Verified 107 default tests and 12 doctests without dotnet on PATH, then all three offline suites. The mutation oracle checks values, buffers, aliases and failure order with warnings denied in both overflow modes. Single-threaded hosts only.
-- [x] **CS2RS-020F | P3 | Design drafted, review pending | Depends on 020E - Allocation and escaping arrays**
+- [x] **CS2RS-020F | P3 | Scoped model approved, owned ABI pending | Depends on 020E - Allocation and escaping arrays**
   - Decide ownership, zero initialization, failure and return lifetimes. Leave jagged and multidimensional shapes for separate proposals.
-  - [Allocation and escape proposal](docs/array-design.md#cs2rs-020f-allocation-and-escape-proposal). Standalone probes agreed on defaults, dynamic negative sizes, argument order and returned aliases. No implementation approved.
-- [ ] **CS2RS-020F1 | P3 | Requires scoped design approval - Private local allocation**
+  - [Allocation and escape proposal](docs/array-design.md#cs2rs-020f-allocation-and-escape-proposal). Standalone probes agreed on defaults, dynamic negative sizes, argument order and returned aliases. Only scoped ownership approved at `e8585f4`.
+- [x] **CS2RS-020F1 | P3 | Done after scoped approval - Private local allocation**
   - Explicit matching declarations, lexical binding IDs, checked literal or variable length, default initialization and diagnostics. Verify scope and negative sizes.
+  - Private allocation verified for signed decimal literals and assigned int variables. Checked lexical IDs, four zero defaults, negative lengths and synthetic capacity failures. Public APIs still reject allocation. Local access awaits F2.
 - [ ] **CS2RS-020F2 | P3 | Depends on F1 - Local reads, writes and borrowed calls**
   - Test loop freshness, same-buffer forwarding and no escape. Require constant analysis before effectful sizes.
 - [ ] **CS2RS-020F3 | P3 | Depends on F2 and scoped API review - Scoped conformance**

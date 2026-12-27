@@ -77,7 +77,7 @@ impl Targets {
 }
 
 pub(crate) fn resolve<'a>(scope: &'a Scope<'_>, name: &str) -> Option<&'a Target> {
-    if scope.lookup(name).is_some() || scope.array(name).is_some() {
+    if scope.lookup(name).is_some() || scope.array(name).is_some() || scope.has_scratch(name) {
         return None;
     }
     scope.calls.table.get(name)

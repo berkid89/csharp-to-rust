@@ -16,7 +16,7 @@ use crate::ir::{
 };
 use crate::{Error, PrimitiveType};
 
-fn kind(node: Node, source: &str) -> Result<ParameterKind, Error> {
+pub(super) fn kind(node: Node, source: &str) -> Result<ParameterKind, Error> {
     let node = concrete(node);
     if node.kind() != "array_type" {
         return map_type(node, source).map(ParameterKind::Scalar);
@@ -235,6 +235,7 @@ pub(crate) fn check_operand<'src>(
     };
     Ok(Checked::value(
         Expr {
+            allocation: None,
             store: None,
             access: Some(access),
             program_call: None,
@@ -311,6 +312,14 @@ pub(crate) fn program_headers<'tree, 'src>(
     class: Node<'tree>,
     source: &'src str,
 ) -> Result<Vec<Header<'tree, 'src>>, Error> {
+    collect_headers(class, source, false)
+}
+
+pub(crate) fn collect_headers<'tree, 'src>(
+    class: Node<'tree>,
+    source: &'src str,
+    scoped: bool,
+) -> Result<Vec<Header<'tree, 'src>>, Error> {
     let mut targets = crate::features::calls::Targets::default();
     let mut headers = Vec::new();
     let mut has_array = false;
@@ -323,7 +332,7 @@ pub(crate) fn program_headers<'tree, 'src>(
         targets.register(method, h.csharp_name, &mut h.rust_name, kinds, h.result)?;
         headers.push(h);
     }
-    if !has_array {
+    if !has_array && !scoped {
         return Err("expected a read-only array parameter".to_string().into());
     }
     let table = targets.finish();

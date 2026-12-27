@@ -44,6 +44,13 @@ pub(crate) fn check_local<'src>(
                 location(node)
             )
         })?;
+    if let Some(id) = scope.scratch_count
+        && declaration
+            .child_by_field_name("type")
+            .is_some_and(|ty| concrete(ty).kind() == "array_type")
+    {
+        return crate::features::scratch::check(declaration, source, scope, flow, needs_mut, id);
+    }
     check_declaration(declaration, source, scope, flow, needs_mut)
 }
 

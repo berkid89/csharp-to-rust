@@ -69,6 +69,7 @@ pub(crate) struct Binding<'src> {
 
 #[derive(Default)]
 struct Frame<'src> {
+    scratch: HashMap<&'src str, crate::features::scratch::Binding>,
     bindings: Vec<Binding<'src>>,
     called: std::cell::RefCell<HashSet<&'src str>>,
     nested_declarations: HashSet<&'src str>,
@@ -89,6 +90,7 @@ pub(crate) struct ArrayBinding {
 
 pub(crate) struct Scope<'src> {
     pub(crate) cell_arrays: bool,
+    pub(crate) scratch_count: Option<usize>,
     pub(crate) composition: Cell<bool>,
     pub(crate) accessors: RefCell<Vec<Accessor>>,
     arrays: HashMap<&'src str, ArrayBinding>,
@@ -101,6 +103,7 @@ impl<'src> Scope<'src> {
     pub(crate) fn new() -> Self {
         Self {
             cell_arrays: false,
+            scratch_count: None,
             composition: Cell::new(false),
             accessors: RefCell::default(),
             arrays: HashMap::new(),
@@ -117,6 +120,10 @@ impl<'src> Scope<'src> {
     fn unique_name(&self, base: String) -> String {
         crate::features::names::unique_name(base, |candidate| {
             self.accessors.borrow().iter().any(|a| a.name == candidate)
+                || self
+                    .frames
+                    .iter()
+                    .any(|f| f.scratch.values().any(|b| b.rust_name == candidate))
                 || self.arrays.values().any(|a| a.rust_name == candidate)
                 || self
                     .frames
@@ -201,10 +208,12 @@ impl<'src> Scope<'src> {
             .find(|binding| binding.csharp_name == name)
     }
 
-    pub(crate) fn declare(
-        &mut self,
-        csharp_name: &'src str,
-        ty: PrimitiveType,
+    pub(crate) fn has_scratch(&self, name: &str) -> bool {
+        self.frames.iter().any(|f| f.scratch.contains_key(name))
+    }
+    pub(crate) fn local_name(
+        &self,
+        csharp_name: &str,
         role: &str,
         node: Node,
     ) -> Result<String, Error> {
@@ -212,6 +221,7 @@ impl<'src> Scope<'src> {
         if frame.called.borrow().contains(csharp_name)
             || self.lookup(csharp_name).is_some()
             || self.array(csharp_name).is_some()
+            || self.has_scratch(csharp_name)
             || frame.nested_declarations.contains(csharp_name)
         {
             return Err(format!(
@@ -221,7 +231,32 @@ impl<'src> Scope<'src> {
             .into());
         }
 
-        let rust_name = self.unique_name(rust_name(csharp_name, role)?);
+        Ok(self.unique_name(rust_name(csharp_name, role)?))
+    }
+    pub(crate) fn bind_scratch(
+        &mut self,
+        name: &'src str,
+        binding: crate::features::scratch::Binding,
+    ) {
+        self.frames
+            .last_mut()
+            .unwrap()
+            .scratch
+            .insert(name, binding);
+        *self
+            .scratch_count
+            .as_mut()
+            .expect("scoped allocation enabled") += 1;
+    }
+
+    pub(crate) fn declare(
+        &mut self,
+        csharp_name: &'src str,
+        ty: PrimitiveType,
+        role: &str,
+        node: Node,
+    ) -> Result<String, Error> {
+        let rust_name = self.local_name(csharp_name, role, node)?;
         self.frames
             .last_mut()
             .expect("scope has a frame")
@@ -261,6 +296,9 @@ impl<'src> Scope<'src> {
         enclosing
             .nested_declarations
             .extend(block.nested_declarations);
+        enclosing
+            .nested_declarations
+            .extend(block.scratch.into_keys());
         enclosing.nested_declarations.extend(
             block
                 .bindings

@@ -245,13 +245,22 @@ pub fn analyze_program(source: &str) -> Result<Program, Error> {
 }
 
 pub(super) fn check_program(source: &str, cells: bool) -> Result<Program, Error> {
+    check_with_locals(source, cells, false)
+}
+
+fn check_with_locals(source: &str, cells: bool, scoped: bool) -> Result<Program, Error> {
     let tree = crate::check::parse(source)?;
     let class = crate::features::method::single_class(tree.root_node())?;
-    let headers = crate::features::arrays::program_headers(class, source)?;
+    let headers = if scoped {
+        crate::features::arrays::collect_headers(class, source, true)?
+    } else {
+        crate::features::arrays::program_headers(class, source)?
+    };
     let mut methods = Vec::with_capacity(headers.len());
     let mut edges = Vec::with_capacity(headers.len());
     for mut h in headers {
         h.scope.cell_arrays = cells;
+        h.scope.scratch_count = scoped.then_some(0);
         let (method, targets) = check_body(h, source)?;
         methods.push(method);
         edges.push(targets);
@@ -398,3 +407,6 @@ public static int G(int i)=>i;
 
 #[cfg(test)]
 mod stores;
+
+#[cfg(test)]
+mod scratch;

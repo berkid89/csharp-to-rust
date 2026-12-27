@@ -24,6 +24,7 @@ pub(crate) mod literals;
 pub(crate) mod method;
 pub(crate) mod names;
 pub(crate) mod operators;
+pub(crate) mod scratch;
 pub(crate) mod types;
 pub(crate) mod variables;
 

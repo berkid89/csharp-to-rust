@@ -49,7 +49,11 @@ pub(crate) fn emit_statement(statement: &Statement, out: &mut String, depth: usi
         Statement::Let(locals) => emit_let(locals, out, depth),
         Statement::Expression(expr) => {
             indent(out, depth);
-            emit_expression_statement(expr, out);
+            if let Some(binding) = &expr.allocation {
+                crate::features::scratch::emit(binding, expr, out);
+            } else {
+                emit_expression_statement(expr, out);
+            }
             out.push('\n');
         }
         Statement::Block(_) => {

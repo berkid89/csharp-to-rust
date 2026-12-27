@@ -227,7 +227,7 @@ Observed locally with SDK 10.0.403 and rustc. Both printed `8 8`. For each bad i
 
 ## CS2RS-020F allocation and escape proposal
 
-Design only, pending review. Keep the CLI, scalar APIs and v2/v3 unchanged. Recommend two independently gated host contracts. The first enables scratch buffers inside scalar-returning methods. The second changes the caller ABI and needs separate review even if the first ships.
+Scoped design approved at `e8585f4`. F1 declarations are private. Escaping ownership still requires review. Keep the CLI, scalar APIs and v2/v3 unchanged. Recommend two independently gated host contracts. The first enables scratch buffers inside scalar-returning methods. The second changes the caller ABI and needs separate review even if the first ships.
 
 ### Scoped ownership
 
