@@ -224,3 +224,83 @@ Observed locally with SDK 10.0.403 and rustc. Both printed `8 8`. For each bad i
 * E1 after model approval. Validate private places and exact-type simple stores. Test host adaptation, all four kinds, repeated aliases, empty inputs and name collisions. Reject writes in v2. Report unsupported shapes at the receiver or target and type errors at the index or RHS with existing UTF-8 ranges. Diagnose bool arithmetic at the operator. Keep public entry points closed.
 * E2 after E1. Add assignment values, nested same-class effects, compound operations and both updates. For x=[3,7] and i=0, `x[i++] = i` yields 1 and leaves [1,7]. From a fresh [3], `x[0]++ + ++x[0]` yields 8 and leaves [5]. Check wrapping extrema, signed zero and NaN classification, short-circuit guards, skipped updates and prior writes retained after failure.
 * E3 after E2 and API review. Gate public exposure on the offline Roslyn matrix and warning-denied generated Rust in both overflow modes. Compare returns and final buffers. Probe bad targets with runtime division by zero on the RHS. Expect division first for simple assignment and bounds first for compound. Check exact C# exception classes and specific Rust panic categories separately. Use isolated unwind-enabled tests with a narrowly scoped AssertUnwindSafe around Cell-only probes to inspect prior writes. Reject unrelated panics or compile failures. Keep default tests SDK-independent and rerun legacy CLI and API checks. Allocation and escaping require separate review.
+
+## CS2RS-020F allocation and escape proposal
+
+Design only, pending review. Keep the CLI, scalar APIs and v2/v3 unchanged. Recommend two independently gated host contracts. The first enables scratch buffers inside scalar-returning methods. The second changes the caller ABI and needs separate review even if the first ships.
+
+### Scoped ownership
+
+Start with one explicit declarator per statement, `T[] a = new T[n];`, matching int, bool, float or double. Accept an exact int scalar length. Initially restrict it to a signed decimal literal or assigned int variable. Then admit checked scalar expressions with effects once negative constant detection is complete. Do not treat an unknown constant expression as a runtime value. Keep array initializers, inferred types, multiple declarators, aliases, reassignment and returns out of this stage. Permit scalar-only method signatures when a body allocates. Use an opt-in checked program API tentatively named `arrays::scoped`.
+
+Represent the owner as a private fixed-use `Vec<Cell<T>>` in its lexical block. Never expose resizing. Reserve exactly once with `try_reserve_exact` and populate with `resize_with(len, Cell::default)`. The observable initial values are integer zero, false and positive floating zero. Each execution creates fresh storage, including each loop iteration. Borrow the initialized owner as a shared Cell slice for reads, writes and later nonescaping calls. Drop on scope exit, including return, break and continue. No borrow may outlive the owner. A callee receives the same view twice for duplicate actuals. A borrowed parameter can never become an owned result by copying.
+
+Reuse parsing, scalar flow, loop lowering and E3 effects. Add a versioned private statement representation for allocation and a typed binding ID distinguishing parameter ordinal from local declaration ID. V3 accessors and call slots currently identify parameters only. Keep those public views intact. Expose ordered allocation, length expression, element type, read/write target and argument origin through new borrowed views. Reserve names before checking the initializer, reject self-use and shadowing, track scope exit and make the local available only after successful initialization. Emit local lengths and readers at the declaration site, never in the parameter prelude. Reject unsupported shapes at their syntax and wrong types or known negative sizes at the dimension with UTF-8 spans.
+
+### Evaluation and limits
+
+Evaluate the length once at its original control-flow point. Preserve side effects and faults before checking the resulting i32. Reject negative constants at analysis (Roslyn CS0248). For dynamic negatives, fail checked conversion before reservation, later arguments or callee entry. Use a distinct negative-length panic corresponding to OverflowException. Zero succeeds and indexing still faults. Check representable byte layout separately from sign and report capacity or reservation failure distinctly. Do not wrap, clamp or silently return empty storage. CLR array limits, allocator aborts and catchable out-of-memory recovery cannot be matched portably. Restrict equivalence to representable sizes with available memory. Test layout failures synthetically without exhausting memory.
+
+If initializer lists are later reviewed, allocate and default-fill first, then evaluate and store converted items once in lexical order. An item fault preserves earlier external effects and skips subsequent items and publication. Keep this syntax disabled now.
+
+### Escaping ownership requires a new ABI
+
+For later `arrays::owned`, use an opaque fixed-size handle backed by `Rc<[Cell<T>]>` for **all** array inputs, locals and results across the call graph. Construct fresh storage only at allocation. Safe Vec-to-Rc conversion can move elements into another allocation at construction. Account for peak memory and infallible allocation limits. Never convert a borrowed v3 slice implicitly. Use Rc::clone on reference assignment, by-value argument capture and returning an existing alias. Move only a proven last use. Never clone the backing array, use copy-on-write or return a reference to a local. The last strong handle releases storage. Scalar elements cannot form reference cycles.
+
+Start with exact-type initialized aliases and direct fresh or parameter returns. Use typed scalar/array signatures and an array expression category independent of scalar Expr. Check all return paths, preserve forward resolution and reject recursion. Later allow rebinding after evaluating the complete RHS successfully. Rebinding a parameter changes only the callee binding. Earlier aliases keep the old object. Capture arguments left to right before a later argument can rebind a variable. Capture the receiver handle before index evaluation and retain it through RHS effects. Preserve E3 simple versus compound bounds timing. Resolve Length and readers against the current handle, never a stale cached binding. Keep one handle per distinct caller object. Identity, if ever approved, needs allocation identity such as Rc::ptr_eq, including empty arrays. Content equality and element pointers cannot establish it.
+
+Both models require a single host thread and a host allocator. No GPU, concurrent mutation, null/default references, ref/out/in, covariance, resizing, jagged or multidimensional arrays, identity operators, fields, closures or unmanaged interop. No unsafe lifetime extension.
+
+### Reproduced probes and review gates
+
+Run the first block in a .NET 10 console project with `dotnet run -c Release` and the second with `rustc --edition=2024 -D warnings main.rs` then execute it. These are standalone probes beyond the current transpiler subset. The Rust probe isolates conversion failure with Option so the harness can inspect effects.
+
+```csharp
+using System;
+class Probe {
+    static int[] First(int[] x, int n) => x;
+    static int[] Make(int n) => new int[n];
+    static void Main() {
+        int i = -1;
+        try { First(Make(i++), i++); }
+        catch (OverflowException) { Console.WriteLine($"negative {i}"); }
+        Console.WriteLine($"{Make(0).Length} {Make(1)[0]} {((new bool[1])[0] ? 1 : 0)} {BitConverter.SingleToInt32Bits((new float[1])[0])} {BitConverter.DoubleToInt64Bits((new double[1])[0])}");
+        int[] a = Make(1), old = a;
+        int[] r = First(a, (a = Make(1))[0] = 9);
+        r[0] = 7;
+        Console.WriteLine($"{old[0]} {a[0]}");
+    }
+}
+```
+
+```rust
+use std::{cell::Cell, rc::Rc};
+type A = Rc<[Cell<i32>]>;
+fn first(x: A, _: i32) -> A { x }
+fn make(n: i32) -> Result<A, std::num::TryFromIntError> {
+    Ok(vec![Cell::new(0); usize::try_from(n)?].into())
+}
+fn main() {
+    let mut i = -1;
+    let mut next = || { let old = i; i += 1; old };
+    let result = (|| Some(first(make(next()).ok()?, next())))();
+    assert!(result.is_none());
+    println!("negative {i}");
+    println!("{} {} {} {} {}", make(0).unwrap().len(), make(1).unwrap()[0].get(),
+        u8::from(Cell::<bool>::default().get()), Cell::<f32>::default().get().to_bits(),
+        Cell::<f64>::default().get().to_bits());
+    let mut a = make(1).unwrap();
+    let old = Rc::clone(&a);
+    let r = first(Rc::clone(&a), { a = make(1).unwrap(); a[0].set(9); 9 });
+    r[0].set(7);
+    assert!(Rc::ptr_eq(&old, &r) && !Rc::ptr_eq(&a, &r));
+    println!("{} {}", old[0].get(), a[0].get());
+}
+```
+
+SDK 10.0.403 and rustc 1.99.1 both printed `negative 0`, `0 0 0 0 0`, then `7 9`. The first increment survived and the second was skipped. The returned handle still wrote the first buffer. Separately compiling `new int[-1]` produced CS0248.
+
+* F1 requires approval of scoped ownership. Test lengths -1, int.MinValue, zero and one, all default bit patterns, duplicate names, self-use, sibling scopes and scalar-only entry signatures. Keep private.
+* F2 adds reads, E3 writes and borrowed forwarding. Test fresh zeroes each iteration, skipped branches, zero-length bounds, same-buffer helper writes and forbidden escape. Admit effectful sizes only with constant analysis and single-evaluation tests.
+* F3 requires scoped API review and offline Roslyn comparisons of final buffers, failures and side effects. Require warning-denied Rust in both overflow modes, SDK-independent defaults and legacy rejection.
+* F4 requires independent ownership review. Test fresh results surviving callee exit, duplicate versus distinct returns, same contents in distinct buffers and a three-call alias chain. F5 gates rebinding and public owned exposure on the order probe above, receiver capture across RHS rebinding, failed RHS preserving the old binding and all F3 compatibility checks.
