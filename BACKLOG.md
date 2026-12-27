@@ -174,8 +174,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020F2 | P3 | Done after F1 - Local reads, writes and borrowed calls**
   - Test loop freshness, same-buffer forwarding and no escape. Require constant analysis before effectful sizes.
   - Private local Length, reads, mutations and borrowed calls retain typed origins. Both overflow modes and a Roslyn spot check matched on fresh loops, guards, duplicate aliases and zero bounds. Effectful lengths remain deferred pending complete constant analysis. Public scoped access awaits F3.
-- [ ] **CS2RS-020F3 | P3 | Depends on F2 and scoped API review - Scoped conformance**
+- [x] **CS2RS-020F3 | P3 | Done after F2 and scoped API approval - Scoped conformance**
   - Gate exposure on the F3 Roslyn, warning and compatibility checks.
+  - Exposed opaque arrays::scoped programs and borrowed origin views after private comparison. Public matrix passed with warnings denied in both overflow modes, including fresh defaults, aliases, external buffers and 48 guarded fault/order cases. All 114 default tests and 13 doctests passed without dotnet on PATH. All four offline suites passed. Effectful lengths and escaping handles remain excluded.
 - [ ] **CS2RS-020F4 | P3 | Depends on F3 and separate ownership approval - Private owned handles**
   - Verify fresh and aliased returns across calls without copying, including distinct equal buffers.
 - [ ] **CS2RS-020F5 | P3 | Depends on F4 and owned API review - Rebinding and conformance**

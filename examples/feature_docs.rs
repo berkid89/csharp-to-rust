@@ -207,6 +207,11 @@ Separate from the program inventory, `analyze_array_method` and `emit_array_meth
         out,
         "\n### Host element writes\n\n`arrays::v3::analyze_program` and `emit_program` use shared Cell slices in the program subset. Simple assignment supports scalar widening. Matching numeric elements support `+=`, `-=`, `*=`, `/=`, `%=` and prefix/postfix updates. Simple stores check bounds after the RHS. Compound stores capture the old value before the RHS. Use stable, non-null buffers on one host thread, reusing identical views for aliases. No GPU support, rebinding, allocation or array results. See [cells.cs](../examples/cells.cs) and the [caller contract](../README.md#mutate-arrays-on-a-single-host-thread)."
     )?;
+    csharp_to_rust::arrays::scoped::analyze_program(include_str!("scratch.cs"))?;
+    writeln!(
+        out,
+        "\n### Local scratch arrays\n\n`arrays::scoped::analyze_program` and `emit_program` accept explicit single declarations such as `int[] a = new int[n];` with signed decimal int literals or assigned int variables. Each block execution gets fresh default elements. The v3 host contract applies. Locals support Length, element operations and nonescaping calls. No rebinding, array returns, initializer lists or effectful lengths. See [scratch.cs](../examples/scratch.cs)."
+    )?;
     Ok(out)
 }
 

@@ -260,7 +260,7 @@ pub(super) fn check_program(source: &str, cells: bool) -> Result<Program, Error>
     check_with_locals(source, cells, false)
 }
 
-fn check_with_locals(source: &str, cells: bool, scoped: bool) -> Result<Program, Error> {
+pub(super) fn check_with_locals(source: &str, cells: bool, scoped: bool) -> Result<Program, Error> {
     let tree = crate::check::parse(source)?;
     let class = crate::features::method::single_class(tree.root_node())?;
     let headers = if scoped {

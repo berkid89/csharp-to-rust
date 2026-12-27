@@ -138,6 +138,22 @@ Reuse the same view for aliases and disjoint buffers for distinct arrays. Keep s
 
 Inspect `v3::mutation(expr)` for the operation, zero-based parameter ordinal, element type, index and optional RHS. Use `v3::call` for ordered calls and `v3::read` for reads. The raw expression tree uses call nodes for these lowerings. The CLI and earlier APIs still reject element writes.
 
+### Allocate local scratch arrays
+
+Use `arrays::scoped` for one class with scalar results, including methods with only scalar parameters. The [scratch example](examples/scratch.cs) allocates a fresh local and passes it twice to a helper.
+
+```rust
+use csharp_to_rust::arrays::scoped;
+let p = scoped::analyze_program(include_str!("examples/scratch.cs")).unwrap();
+let rust = scoped::emit_program(&p);
+```
+
+Declare one explicit `T[] a = new T[n];` per statement. Use matching scalar element types and a signed decimal int literal or assigned int variable. Each execution starts with fresh zeros or false, even inside loops. Negative constants fail analysis. Dynamic negatives panic before allocation. Zero length is valid, but indexing an empty array panics. Layout and reservation errors panic. Available host memory and allocator limits apply.
+
+The v3 single-threaded Cell caller contract still applies. Locals can be read, written and borrowed by same-class helpers within their block. No initializer lists, effectful sizes, rebinding, escaping results, GPU support or CLI changes.
+
+Use `scoped::allocation(statement)` to identify a declaration and inspect its length. Use `scoped::read`, `mutation` and `call` on expressions. These views distinguish `Origin::Local(id)` from `Origin::Parameter(i)`. IDs identify declarations within one method, independent of generated names and loop iterations.
+
 ## Structured diagnostics
 
 Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.
@@ -332,6 +348,9 @@ errors and unrelated failures fail the test. To run just this matrix, use
 
 The v3 mutation matrix compares return values, final buffers, duplicate aliases and fault order in both overflow modes. Run it alone with
 `cargo test --locked --offline --test transpile differential::mutations -- --ignored`.
+
+The scoped fixture checks fresh storage, aliases, final external buffers and length versus bounds failures. Run it with
+`cargo test --locked --offline --test transpile differential::scoped -- --ignored`.
 
 ### Publish
 

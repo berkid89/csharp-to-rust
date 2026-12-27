@@ -574,3 +574,94 @@ fn host_program_rejects_unsupported_mutations() {
         assert!(v3::analyze_program(&source).is_err(), "{body}");
     }
 }
+
+#[test]
+fn scoped_bindings_and_arguments() {
+    use csharp_to_rust::{
+        arrays::{
+            scoped::{self, ArgumentRef, Origin},
+            v3,
+        },
+        ir::Statement,
+    };
+    let source = include_str!("../../examples/scratch.cs");
+    assert!(v3::analyze_program(source).is_err());
+    let program = scoped::analyze_program(source).unwrap();
+    assert_eq!(program.class_name(), "Scratch");
+    let run = program.methods().next().unwrap();
+    let [decl, Statement::Expression(store), Statement::Return(call)] = run.body() else {
+        panic!()
+    };
+    let alloc = scoped::allocation(decl).unwrap();
+    assert_eq!(alloc.element, PrimitiveType::I32);
+    assert_eq!(alloc.length.ty(), PrimitiveType::I32);
+    let local = Origin::Local(alloc.id);
+    let write = scoped::mutation(store).unwrap();
+    assert_eq!(write.origin, Origin::Parameter(0));
+    assert_eq!(scoped::read(write.rhs.unwrap()).unwrap().0, local);
+    let callee = scoped::call(call).unwrap();
+    assert_eq!(callee.target(), 1);
+    let origins: Vec<_> = callee
+        .arguments()
+        .map(|a| match a {
+            ArgumentRef::Slice { origin, .. } => origin,
+            _ => panic!(),
+        })
+        .collect();
+    assert_eq!(origins, [local, local, Origin::Parameter(0)]);
+    let fresh = program
+        .methods()
+        .find(|m| m.csharp_name() == "Probe")
+        .unwrap();
+    assert_eq!(fresh.parameters().len(), 5);
+    let rust = format!("#![deny(warnings)]\n{}", scoped::emit_program(&program));
+    for checks in [true, false] {
+        super::check_rust_with_overflow(
+            "scoped_public",
+            &rust,
+            Some(
+                r#"
+let mut output=[0,0];
+let view=std::cell::Cell::from_mut(&mut output[..]).as_slice_of_cells();
+assert_eq!(run(view,2),5);
+assert_eq!(output,[2,5]);
+assert_eq!(fresh(4),4);
+"#,
+            ),
+            checks,
+        );
+    }
+}
+#[test]
+fn scoped_local_ids_survive_cloning_and_reject_escape() {
+    use csharp_to_rust::{arrays::scoped, ir::Statement};
+    let p=scoped::analyze_program("class C { public static int F(){ {int[] a=new int[1];a[0]++;} {int[] a=new int[1];return a[0];} } }").unwrap();
+    let m = p.methods().next().unwrap();
+    let [Statement::Block(first), Statement::Block(second)] = m.body() else {
+        panic!()
+    };
+    let x = scoped::allocation(&first[0]).unwrap().id;
+    let y = scoped::allocation(&second[0]).unwrap().id;
+    assert_ne!(x, y);
+    let Statement::Expression(update) = &first[1] else {
+        panic!()
+    };
+    assert_eq!(
+        scoped::mutation(&update.clone()).unwrap().origin,
+        scoped::Origin::Local(x)
+    );
+    let Statement::Return(read) = &second[1] else {
+        panic!()
+    };
+    assert_eq!(scoped::read(read).unwrap().0, scoped::Origin::Local(y));
+    for body in [
+        "int[] a=new int[-1];return 0;",
+        "int[] a=new int[n++];return 0;",
+        "int[] a=new int[n];return a;",
+        "{int[] a=new int[1];}return a.Length;",
+        "int[] a=new int[1];int[] b=a;return b[0];",
+    ] {
+        let s = format!("class C {{public static int F(int n){{{body}}}}}");
+        assert!(scoped::analyze_program(&s).is_err(), "{body}");
+    }
+}

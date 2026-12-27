@@ -54,6 +54,7 @@ pub mod features;
 pub mod ir;
 /// Versioned read-only array APIs.
 pub mod arrays {
+    pub mod scoped;
     pub mod v2;
     pub mod v3;
 }

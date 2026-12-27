@@ -33,7 +33,7 @@ impl Program {
 
 /// One method in a checked host program.
 #[derive(Debug, Clone, Copy)]
-pub struct MethodRef<'a>(v2::MethodRef<'a>);
+pub struct MethodRef<'a>(pub(super) v2::MethodRef<'a>);
 impl<'a> MethodRef<'a> {
     /// Original identifier.
     pub fn csharp_name(&self) -> &'a str {
@@ -138,11 +138,7 @@ pub fn mutation(expr: &Expr) -> Option<MutationRef<'_>> {
     Some(MutationRef {
         parameter,
         element: place.element,
-        operation: match place.op {
-            StoreOp::Assign => Operation::Assign,
-            StoreOp::Compound(op) => Operation::Compound(op),
-            StoreOp::Update(op) => Operation::Update(op),
-        },
+        operation: place.op.into(),
         index: &arguments[0],
         rhs: arguments.get(1),
     })
@@ -156,4 +152,14 @@ pub fn analyze_program(source: &str) -> Result<Program, Error> {
 /// Emit the complete program using shared cell slices and checked lengths.
 pub fn emit_program(program: &Program) -> String {
     v2::emit_cells(&program.0)
+}
+
+impl From<StoreOp> for Operation {
+    fn from(op: StoreOp) -> Self {
+        match op {
+            StoreOp::Assign => Self::Assign,
+            StoreOp::Compound(op) => Self::Compound(op),
+            StoreOp::Update(op) => Self::Update(op),
+        }
+    }
 }
