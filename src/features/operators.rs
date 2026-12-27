@@ -397,7 +397,7 @@ fn emit_infix_operand(parent: BinaryOp, operand: &Expr, out: &mut String) {
     if (matches!(
         parent,
         BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor
-    ) && matches!(operand.kind, ExprKind::Update(..)))
+    ) && (operand.store.is_some() || matches!(operand.kind, ExprKind::Update(..))))
         || (parent.is_comparison()
             && matches!(operand.kind, ExprKind::Binary(child, ..) if child.is_comparison()))
     {

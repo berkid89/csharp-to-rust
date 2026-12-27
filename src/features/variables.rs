@@ -192,6 +192,26 @@ pub(crate) fn check_update<'src>(
     increment: bool,
 ) -> Result<Checked<'src>, Error> {
     let operand = only_significant_child(node)?;
+    let operator = match (prefix, increment) {
+        (true, true) => UpdateOp::PreIncrement,
+        (true, false) => UpdateOp::PreDecrement,
+        (false, true) => UpdateOp::PostIncrement,
+        (false, false) => UpdateOp::PostDecrement,
+    };
+    if scope.cell_arrays && scope.composition.get() && operand.kind() == "element_access_expression"
+    {
+        let token = node
+            .children(&mut node.walk())
+            .find(|n| matches!(n.kind(), "++" | "--"))
+            .unwrap_or(node);
+        return crate::features::arrays::check_store(
+            (operand, token, crate::ir::StoreOp::Update(operator), None),
+            source,
+            scope,
+            flow,
+            needs_mut,
+        );
+    }
     let (csharp_name, target) = variable_name(operand, source, "increment or decrement")?;
     let binding = scope
         .lookup(csharp_name)
@@ -216,12 +236,6 @@ pub(crate) fn check_update<'src>(
     let rust_name = binding.rust_name.clone();
     let ty = binding.ty;
     write_binding(&mut flow, csharp_name, &rust_name, needs_mut);
-    let operator = match (prefix, increment) {
-        (true, true) => UpdateOp::PreIncrement,
-        (true, false) => UpdateOp::PreDecrement,
-        (false, true) => UpdateOp::PostIncrement,
-        (false, false) => UpdateOp::PostDecrement,
-    };
     Ok(Checked::value(
         Expr::new(ty, ExprKind::Update(operator, rust_name)),
         flow,
@@ -262,6 +276,16 @@ pub(crate) fn check_assignment<'src>(
     let right = node
         .child_by_field_name("right")
         .ok_or_else(|| format!("assignment is missing its value at {}", location(node)))?;
+    if scope.cell_arrays && scope.composition.get() && left.kind() == "element_access_expression" {
+        let op = compound.map_or(crate::ir::StoreOp::Assign, crate::ir::StoreOp::Compound);
+        return crate::features::arrays::check_store(
+            (left, operator, op, Some(right)),
+            source,
+            scope,
+            flow,
+            needs_mut,
+        );
+    }
     let (csharp_name, target) = variable_name(left, source, "assignment")?;
     let binding = scope
         .lookup(csharp_name)
@@ -300,6 +324,9 @@ pub(crate) fn check_assignment<'src>(
     ))
 }
 pub(crate) fn is_side_effect(expr: &Expr) -> bool {
+    if expr.store.is_some() {
+        return true;
+    }
     match &expr.kind {
         ExprKind::Assign(..) | ExprKind::Update(..) => true,
         ExprKind::Group(inner) => is_side_effect(inner),
@@ -378,6 +405,12 @@ pub(crate) fn emit_let(locals: &[Local], out: &mut String, depth: usize) {
 
 pub(crate) fn emit_expression_statement(expr: &Expr, out: &mut String) {
     let core = effect(expr);
+    if core.store.is_some() {
+        out.push_str("let _ = ");
+        emit_expr(core, out);
+        out.push(';');
+        return;
+    }
     match &core.kind {
         ExprKind::Assign(target, value) => {
             emit_assignment(target, value, out);

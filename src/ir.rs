@@ -230,9 +230,18 @@ pub(crate) struct ProgramCall {
     pub(crate) slots: Vec<ArgumentSlot>,
 }
 
-// The checked index and RHS are the two scalar children of the store operation.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StoreOp {
+    Assign,
+    Compound(BinaryOp),
+    Update(UpdateOp),
+}
+
+// Children hold the checked index followed by the RHS for assignments.
+
 #[derive(Debug, Clone)]
 pub(crate) struct ElementPlace {
+    pub(crate) op: StoreOp,
     pub(crate) parameter: usize,
     pub(crate) element: PrimitiveType,
 }

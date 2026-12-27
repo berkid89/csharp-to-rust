@@ -111,24 +111,13 @@ fn read<'tree>(expr: Node<'tree>, source: &str, scope: &Scope) -> Result<Read<'t
 }
 
 pub(crate) fn check_store<'src>(
-    node: Node,
+    (left, operator, op, right): (Node, Node, crate::ir::StoreOp, Option<Node>),
     source: &'src str,
     scope: &Scope<'src>,
-    flow: &mut Flow<'src>,
+    flow: Flow<'src>,
     writes: &mut HashSet<String>,
-) -> Result<crate::ir::Statement, Error> {
-    let field = |key| {
-        node.child_by_field_name(key)
-            .ok_or_else(|| Error::unsupported(node, "incomplete element assignment".to_string()))
-    };
-    let op = field("operator")?;
-    if node_text(op, source) != "=" {
-        return Err(Error::unsupported(
-            op,
-            format!("expected simple element assignment at {}", location(op)),
-        ));
-    }
-    let left = field("left")?;
+) -> Result<Checked<'src>, Error> {
+    use crate::ir::StoreOp;
     let receiver = significant_children(left)
         .first()
         .copied()
@@ -161,20 +150,38 @@ pub(crate) fn check_store<'src>(
     else {
         return Err(bad_read(left));
     };
-    let index = check_index(value, source, scope, flow.clone(), writes)?;
-    let right = field("right")?;
-    let rhs = check_expression(right, source, scope, index.after(), writes)?;
-    expect_type(rhs.expr.ty, element, right)?;
-    *flow = rhs.after();
+    if !matches!(op, StoreOp::Assign) && !element.is_numeric() {
+        return Err(Error::type_error(
+            operator,
+            format!("numeric array element required at {}", location(operator)),
+        ));
+    }
+    let index = check_index(value, source, scope, flow, writes)?;
+    let mut after = index.after();
+    let mut arguments = vec![index.expr];
+    if let Some(right) = right {
+        let rhs = check_expression(right, source, scope, after, writes)?;
+        after = rhs.after();
+        arguments.push(if matches!(op, StoreOp::Assign) {
+            crate::features::types::coerce(rhs.expr, element, right)?
+        } else {
+            expect_type(rhs.expr.ty, element, right)?;
+            rhs.expr
+        });
+    }
     let mut expr = Expr::new(
-        PrimitiveType::Unit,
+        element,
         ExprKind::Call {
             function: array.rust_name.clone(),
-            arguments: vec![index.expr, rhs.expr],
+            arguments,
         },
     );
-    expr.store = Some(crate::ir::ElementPlace { parameter, element });
-    Ok(crate::ir::Statement::Expression(expr))
+    expr.store = Some(crate::ir::ElementPlace {
+        parameter,
+        element,
+        op,
+    });
+    Ok(Checked::value(expr, after))
 }
 
 fn check_index<'src>(

@@ -111,15 +111,7 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
             arguments,
         } => {
             if let Some(place) = &expr.store {
-                debug_assert_eq!(place.element, arguments[1].ty());
-                // Tuple operands run left to right before any temporary is in scope.
-                // In particular a failed destination check cannot skip RHS effects.
-                let dest = format!("destination_{}", place.parameter);
-                out.push_str(&format!("{{ let ({dest}, index, value) = ({function}, "));
-                emit_return_value(&arguments[0], out);
-                out.push_str(", ");
-                emit_return_value(&arguments[1], out);
-                out.push_str(&format!(r#"); {dest}[usize::try_from(index).expect("negative or unrepresentable array index")].set(value); }}"#));
+                emit_store(place, function, arguments, out);
                 return;
             }
             // Module qualification prevents shadowing by snake_case bindings.
@@ -173,4 +165,58 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
         ExprKind::Assign(target, value) => emit_assign_value(target, value, out),
         ExprKind::Update(operator, target) => emit_update_value(*operator, target, expr.ty, out),
     }
+}
+
+fn emit_store(place: &crate::ir::ElementPlace, array: &str, args: &[Expr], out: &mut String) {
+    use crate::ir::{BinaryOp, StoreOp, UpdateOp};
+    use std::fmt::Write;
+    let dest = format!("destination_{}", place.parameter);
+    let bounds = r#"usize::try_from(index).expect("negative or unrepresentable array index")"#;
+    // Tuple initializers keep generated bindings out of all source expressions.
+    if matches!(place.op, StoreOp::Assign) {
+        write!(out, "{{ let ({dest}, index, value) = ({array}, ").unwrap();
+        emit_return_value(&args[0], out);
+        out.push_str(", ");
+        emit_return_value(&args[1], out);
+        write!(out, "); {dest}[{bounds}].set(value); value }}").unwrap();
+        return;
+    }
+    // Resolve the cell and copy its value before running an aliasing RHS.
+    write!(
+        out,
+        "{{ let ((cell, old), rhs) = ({{ let ({dest}, index) = ({array}, "
+    )
+    .unwrap();
+    emit_return_value(&args[0], out);
+    write!(
+        out,
+        "); let cell = &{dest}[{bounds}]; (cell, cell.get()) }}, "
+    )
+    .unwrap();
+    let (op, post) = match place.op {
+        StoreOp::Compound(op) => {
+            emit_return_value(&args[1], out);
+            (op, false)
+        }
+        StoreOp::Update(update) => {
+            write!(out, "1{}", place.element.rust()).unwrap();
+            let op = match update {
+                UpdateOp::PreIncrement | UpdateOp::PostIncrement => BinaryOp::Add,
+                _ => BinaryOp::Subtract,
+            };
+            (
+                op,
+                matches!(update, UpdateOp::PostIncrement | UpdateOp::PostDecrement),
+            )
+        }
+        StoreOp::Assign => unreachable!(),
+    };
+    out.push_str("); let value = ");
+    let local = |name: &str| Expr::new(place.element, ExprKind::Name(name.into()));
+    emit_binary(op, &local("old"), &local("rhs"), place.element, out);
+    out.push_str(if post {
+        "; cell.set(value); old }"
+    } else {
+        "; cell.set(value); value }"
+    });
 }

@@ -159,8 +159,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020E1 | P3 | Done after E approval - Checked element stores**
   - Private places, exact scalar stores, caller adaptation and alias tests. Check diagnostics and legacy rejection.
   - Verified private statement stores with exact element types, RHS effects before bounds faults, aliasing and diagnostics. Generated Rust passed in both overflow modes. Public paths remain closed. Full mutation comparisons await E3.
-- [ ] **CS2RS-020E2 | P3 | Depends on E1 - Mutation expressions**
+- [x] **CS2RS-020E2 | P3 | Done after E1 - Mutation expressions**
   - Verify nested alias writes, returned values, compound capture and updates against the E probes.
+  - Private assignment results, scalar widening on simple stores, matching numeric compounds and prefix/postfix updates passed warning-denied execution in both overflow modes. Roslyn spot checks matched aliasing, update order, loop timing, rounding and signed zero. Mixed compounds and public mutation remain disabled.
 - [ ] **CS2RS-020E3 | P3 | Depends on E2 and API review - Host conformance**
   - Gate public exposure on offline Roslyn comparisons, fault order, final buffers and both Rust overflow modes.
 - [ ] **CS2RS-020F | P3 | Design first | Depends on 020E - Allocation and escaping arrays**
