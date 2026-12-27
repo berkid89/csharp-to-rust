@@ -206,19 +206,31 @@ impl<'a> CallRef<'a> {
         self.info.slots.iter().map(move |slot| match slot {
             crate::ir::ArgumentSlot::Scalar(i) => ArgumentRef::Scalar(&children[*i]),
             crate::ir::ArgumentSlot::Slice {
-                caller_parameter,
+                origin: crate::ir::Origin::Parameter(caller_parameter),
                 element,
                 ..
             } => ArgumentRef::Slice {
                 caller_parameter: *caller_parameter,
                 element: *element,
             },
+            crate::ir::ArgumentSlot::Slice { .. } => unreachable!("local slot excluded by call"),
         })
     }
 }
 /// Identify a program call by checked metadata, excluding local array readers.
 pub fn call(expr: &Expr) -> Option<CallRef<'_>> {
     let info = expr.program_call.as_deref()?;
+    if info.slots.iter().any(|slot| {
+        matches!(
+            slot,
+            crate::ir::ArgumentSlot::Slice {
+                origin: crate::ir::Origin::Local(_),
+                ..
+            }
+        )
+    }) {
+        return None;
+    }
     let ExprKind::Call { arguments, .. } = expr.kind() else {
         unreachable!()
     };
@@ -346,7 +358,7 @@ mod tests {
         let copy = expr.clone();
         let slice = Slice {
             rust_name: "a".into(),
-            caller_parameter: 1,
+            origin: crate::ir::Origin::Parameter(1),
             element: PrimitiveType::I32,
         };
         assert_eq!(

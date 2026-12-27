@@ -12,7 +12,7 @@ use crate::features::method::{
 use crate::features::names::{rust_name, unique_name};
 use crate::features::types::{expect_type, map_type};
 use crate::ir::{
-    Access, Accessor, ArrayBody, ArrayMethod, ArrayParameter, Expr, ExprKind, ParameterKind,
+    Access, Accessor, ArrayBody, ArrayMethod, ArrayParameter, Expr, ExprKind, Origin, ParameterKind,
 };
 use crate::{Error, PrimitiveType};
 
@@ -65,15 +65,19 @@ fn only(n: Node) -> Result<Node, Error> {
 }
 
 enum Read<'tree> {
-    Length(usize),
+    Length(Origin),
     Index {
-        parameter: usize,
+        parameter: Origin,
         element: PrimitiveType,
         value: Node<'tree>,
     },
 }
 
-fn read<'tree>(expr: Node<'tree>, source: &str, scope: &Scope) -> Result<Read<'tree>, Error> {
+fn read<'tree, 'a>(
+    expr: Node<'tree>,
+    source: &str,
+    scope: &'a Scope,
+) -> Result<(Read<'tree>, &'a str), Error> {
     let children = significant_children(expr);
     let [receiver, member] = children.as_slice() else {
         return Err(bad_read(expr));
@@ -81,17 +85,17 @@ fn read<'tree>(expr: Node<'tree>, source: &str, scope: &Scope) -> Result<Read<'t
     if receiver.kind() != "identifier" {
         return Err(bad_read(*receiver));
     }
-    let array = scope
-        .array(node_text(*receiver, source))
+    let (parameter, element, name) = scope
+        .receiver(node_text(*receiver, source))
         .ok_or_else(|| bad_read(*receiver))?;
-    let parameter = array.ordinal;
+
     let mut cursor = expr.walk();
     if expr.kind() == "member_access_expression"
         && member.kind() == "identifier"
         && node_text(*member, source) == "Length"
         && expr.children(&mut cursor).any(|n| n.kind() == ".")
     {
-        return Ok(Read::Length(parameter));
+        return Ok((Read::Length(parameter), name));
     }
     if expr.kind() != "element_access_expression" || member.kind() != "bracketed_argument_list" {
         return Err(bad_read(expr));
@@ -103,11 +107,14 @@ fn read<'tree>(expr: Node<'tree>, source: &str, scope: &Scope) -> Result<Read<'t
         return Err(bad_read(arg));
     }
     let value = only(arg)?;
-    Ok(Read::Index {
-        parameter,
-        element: array.element,
-        value,
-    })
+    Ok((
+        Read::Index {
+            parameter,
+            element,
+            value,
+        },
+        name,
+    ))
 }
 
 pub(crate) fn check_store<'src>(
@@ -122,8 +129,8 @@ pub(crate) fn check_store<'src>(
         .first()
         .copied()
         .ok_or_else(|| bad_read(left))?;
-    let array = scope
-        .array(node_text(receiver, source))
+    scope
+        .receiver(node_text(receiver, source))
         .filter(|_| receiver.kind() == "identifier")
         .ok_or_else(|| {
             Error::unsupported(
@@ -134,11 +141,14 @@ pub(crate) fn check_store<'src>(
                 ),
             )
         })?;
-    let Read::Index {
-        parameter,
-        element,
-        value,
-    } = read(left, source, scope).map_err(|_| {
+    let (
+        Read::Index {
+            parameter,
+            element,
+            value,
+        },
+        rust_name,
+    ) = read(left, source, scope).map_err(|_| {
         Error::unsupported(
             left,
             format!(
@@ -172,12 +182,12 @@ pub(crate) fn check_store<'src>(
     let mut expr = Expr::new(
         element,
         ExprKind::Call {
-            function: array.rust_name.clone(),
+            function: rust_name.into(),
             arguments,
         },
     );
     expr.store = Some(crate::ir::ElementPlace {
-        parameter,
+        origin: parameter,
         element,
         op,
     });
@@ -207,17 +217,9 @@ pub(crate) fn check_operand<'src>(
     flow: Flow<'src>,
     writes: &mut HashSet<String>,
 ) -> Result<Checked<'src>, Error> {
-    let (access, ty, kind, after) = match read(node, source, scope)? {
-        Read::Length(parameter) => {
-            let access = Access::Length(parameter);
-            let ty = PrimitiveType::I32;
-            (
-                access,
-                ty,
-                ExprKind::Name(scope.accessor_name(access, ty)),
-                flow,
-            )
-        }
+    let (operand, name) = read(node, source, scope)?;
+    let (origin, ty, index, after) = match operand {
+        Read::Length(origin) => (origin, PrimitiveType::I32, None, flow),
         Read::Index {
             parameter,
             element,
@@ -225,25 +227,32 @@ pub(crate) fn check_operand<'src>(
         } => {
             let index = check_index(value, source, scope, flow, writes)?;
             let after = index.after();
-            let access = Access::Index(parameter);
-            let kind = ExprKind::Call {
-                function: scope.accessor_name(access, element),
-                arguments: vec![index.expr],
-            };
-            (access, element, kind, after)
+            (parameter, element, Some(index.expr), after)
         }
     };
-    Ok(Checked::value(
-        Expr {
-            allocation: None,
-            store: None,
-            access: Some(access),
-            program_call: None,
-            ty,
-            kind,
+    // Parameter readers live in the prelude. Locals exist only after their declaration.
+    let (binding, access, local_read) = match origin {
+        Origin::Parameter(i) => {
+            let access = if index.is_some() {
+                Access::Index(i)
+            } else {
+                Access::Length(i)
+            };
+            (scope.accessor_name(access, ty), Some(access), None)
+        }
+        Origin::Local(id) => (name.to_owned(), None, Some(id)),
+    };
+    let kind = match index {
+        Some(index) => ExprKind::Call {
+            function: binding,
+            arguments: vec![index],
         },
-        after,
-    ))
+        None => ExprKind::Name(binding),
+    };
+    let mut expr = Expr::new(ty, kind);
+    expr.access = access;
+    expr.local_read = local_read;
+    Ok(Checked::value(expr, after))
 }
 
 fn check_return<'src>(
@@ -262,16 +271,17 @@ fn check_return<'src>(
     } else {
         inner
     };
-    let (parameter, element, value) = match read(expr, source, scope)? {
-        Read::Length(parameter) => {
+    let (parameter, element, value) = match read(expr, source, scope)?.0 {
+        Read::Length(Origin::Parameter(parameter)) => {
             expect_type(PrimitiveType::I32, result, expr)?;
             return Ok(ArrayBody::Length { parameter });
         }
         Read::Index {
-            parameter,
+            parameter: Origin::Parameter(parameter),
             element,
             value,
         } => (parameter, element, value),
+        _ => return Err(bad_read(expr)),
     };
     expect_type(element, result, expr)?;
     let mut writes = HashSet::new();

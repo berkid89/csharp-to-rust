@@ -164,10 +164,10 @@ pub(crate) fn check_call<'src>(
             }
             ParameterKind::ReadOnlyArray(element) => {
                 let slots = slots.as_mut().ok_or_else(unsupported)?;
-                let binding = (value.kind() == "identifier")
-                    .then(|| scope.array(node_text(value, source)))
+                let (origin, _, rust_name) = (value.kind() == "identifier")
+                    .then(|| scope.receiver(node_text(value, source)))
                     .flatten()
-                    .filter(|a| a.element == element)
+                    .filter(|(_, ty, _)| *ty == element)
                     .ok_or_else(|| {
                         Error::type_error(
                             value,
@@ -175,8 +175,8 @@ pub(crate) fn check_call<'src>(
                         )
                     })?;
                 slots.push(ArgumentSlot::Slice {
-                    rust_name: binding.rust_name.clone(),
-                    caller_parameter: binding.ordinal,
+                    rust_name: rust_name.into(),
+                    origin,
                     element,
                 });
             }

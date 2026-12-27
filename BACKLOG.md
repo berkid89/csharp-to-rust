@@ -171,8 +171,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020F1 | P3 | Done after scoped approval - Private local allocation**
   - Explicit matching declarations, lexical binding IDs, checked literal or variable length, default initialization and diagnostics. Verify scope and negative sizes.
   - Private allocation verified for signed decimal literals and assigned int variables. Checked lexical IDs, four zero defaults, negative lengths and synthetic capacity failures. Public APIs still reject allocation. Local access awaits F2.
-- [ ] **CS2RS-020F2 | P3 | Depends on F1 - Local reads, writes and borrowed calls**
+- [x] **CS2RS-020F2 | P3 | Done after F1 - Local reads, writes and borrowed calls**
   - Test loop freshness, same-buffer forwarding and no escape. Require constant analysis before effectful sizes.
+  - Private local Length, reads, mutations and borrowed calls retain typed origins. Both overflow modes and a Roslyn spot check matched on fresh loops, guards, duplicate aliases and zero bounds. Effectful lengths remain deferred pending complete constant analysis. Public scoped access awaits F3.
 - [ ] **CS2RS-020F3 | P3 | Depends on F2 and scoped API review - Scoped conformance**
   - Gate exposure on the F3 Roslyn, warning and compatibility checks.
 - [ ] **CS2RS-020F4 | P3 | Depends on F3 and separate ownership approval - Private owned handles**

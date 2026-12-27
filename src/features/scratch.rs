@@ -143,5 +143,5 @@ pub(crate) fn emit(binding: &Binding, length: &Expr, out: &mut String) {
     let LocalId(id) = binding.id;
     write!(out, "let {name} = {{ let count_{id} = usize::try_from(").unwrap();
     crate::emit::emit_return_value(length, out);
-    write!(out,r#").expect("negative or unrepresentable array length"); ::core::alloc::Layout::array::<::core::cell::Cell<{ty}>>(count_{id}).expect("array layout overflow"); let mut buffer = ::std::vec::Vec::<::core::cell::Cell<{ty}>>::new(); buffer.try_reserve_exact(count_{id}).expect("array reservation failed"); buffer.resize_with(count_{id}, ::core::cell::Cell::default); buffer }}; let _ = &{name};"#).unwrap();
+    write!(out,r#").expect("negative or unrepresentable array length"); ::core::alloc::Layout::array::<::core::cell::Cell<{ty}>>(count_{id}).expect("array layout overflow"); let mut buffer = ::std::vec::Vec::<::core::cell::Cell<{ty}>>::new(); buffer.try_reserve_exact(count_{id}).expect("array reservation failed"); buffer.resize_with(count_{id}, ::core::cell::Cell::default); buffer }}; let {name} = {name}.as_slice(); let _ = {name};"#).unwrap();
 }

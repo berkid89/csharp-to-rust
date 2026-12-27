@@ -117,6 +117,15 @@ impl<'src> Scope<'src> {
         self.arrays.get(name)
     }
 
+    pub(crate) fn receiver(&self, name: &str) -> Option<(crate::ir::Origin, PrimitiveType, &str)> {
+        use crate::ir::Origin;
+        if let Some(a) = self.array(name) {
+            return Some((Origin::Parameter(a.ordinal), a.element, &a.rust_name));
+        }
+        let a = self.frames.iter().rev().find_map(|f| f.scratch.get(name))?;
+        Some((Origin::Local(a.id), a.element, &a.rust_name))
+    }
+
     fn unique_name(&self, base: String) -> String {
         crate::features::names::unique_name(base, |candidate| {
             self.accessors.borrow().iter().any(|a| a.name == candidate)

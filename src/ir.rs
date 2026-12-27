@@ -214,12 +214,18 @@ impl Statement {
 
 pub(crate) use crate::arrays::v2::{Access, Accessor};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Parameter(usize),
+    Local(crate::features::scratch::LocalId),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ArgumentSlot {
     Scalar(usize),
     Slice {
         rust_name: String,
-        caller_parameter: usize,
+        origin: Origin,
         element: PrimitiveType,
     },
 }
@@ -242,13 +248,14 @@ pub(crate) enum StoreOp {
 #[derive(Debug, Clone)]
 pub(crate) struct ElementPlace {
     pub(crate) op: StoreOp,
-    pub(crate) parameter: usize,
+    pub(crate) origin: Origin,
     pub(crate) element: PrimitiveType,
 }
 
 /// A type-checked expression and the type it was checked as.
 #[derive(Debug, Clone)]
 pub struct Expr {
+    pub(crate) local_read: Option<crate::features::scratch::LocalId>,
     pub(crate) allocation: Option<Box<crate::features::scratch::Binding>>,
     pub(crate) store: Option<ElementPlace>,
     pub(crate) access: Option<Access>,
@@ -272,6 +279,7 @@ impl Expr {
         Self {
             ty,
             kind,
+            local_read: None,
             allocation: None,
             store: None,
             access: None,

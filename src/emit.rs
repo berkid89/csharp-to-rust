@@ -109,6 +109,24 @@ fn emit_cast(inner: &Expr, result: &Expr, out: &mut String) {
 }
 
 pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
+    if expr.local_read.is_some() {
+        match &expr.kind {
+            ExprKind::Name(name) => out.push_str(&format!(
+                r#"i32::try_from({name}.len()).expect("array length exceeds Int32")"#
+            )),
+            ExprKind::Call {
+                function,
+                arguments,
+            } => {
+                out.push_str(function);
+                out.push_str("[usize::try_from(");
+                emit_return_value(&arguments[0], out);
+                out.push_str(r#").expect("negative or unrepresentable array index")].get()"#);
+            }
+            _ => unreachable!(),
+        }
+        return;
+    }
     match &expr.kind {
         ExprKind::Call {
             function,
@@ -174,7 +192,10 @@ pub(crate) fn emit_expr(expr: &Expr, out: &mut String) {
 fn emit_store(place: &crate::ir::ElementPlace, array: &str, args: &[Expr], out: &mut String) {
     use crate::ir::{BinaryOp, StoreOp, UpdateOp};
     use std::fmt::Write;
-    let dest = format!("destination_{}", place.parameter);
+    let dest = match place.origin {
+        crate::ir::Origin::Parameter(i) => format!("destination_{i}"),
+        crate::ir::Origin::Local(_) => "destination".into(),
+    };
     let bounds = r#"usize::try_from(index).expect("negative or unrepresentable array index")"#;
     // Tuple initializers keep generated bindings out of all source expressions.
     if matches!(place.op, StoreOp::Assign) {

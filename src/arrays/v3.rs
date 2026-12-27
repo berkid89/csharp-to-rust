@@ -132,8 +132,11 @@ pub fn mutation(expr: &Expr) -> Option<MutationRef<'_>> {
     let ExprKind::Call { arguments, .. } = expr.kind() else {
         unreachable!()
     };
+    let ir::Origin::Parameter(parameter) = place.origin else {
+        return None;
+    };
     Some(MutationRef {
-        parameter: place.parameter,
+        parameter,
         element: place.element,
         operation: match place.op {
             StoreOp::Assign => Operation::Assign,
