@@ -150,3 +150,77 @@ Reject wrong arity, named or optional arguments, ref/out/in, overloads, qualifie
 2. Use a helper returning its last scalar argument. Pass an empty slice twice and a constant to verify length-only use. Guard Run on empty input with a conditional returning 42 and require no access on the skipped path.
 3. For a helper whose body divides by a runtime zero, pass a negative read followed by an upper-bound read, then reverse them. Require the respective conversion or bounds panic in Rust. Roslyn must throw IndexOutOfRangeException in both cases. Replace the second read with runtime division by zero to distinguish first fault in C#. With valid arguments require the callee division fault. Compile before probing and isolate each failure. Check synthetic oversized lengths separately without forging a slice.
 4. Reject int[] to double[], a scalar in a slice slot and vice versa, a shadowed target, self and mutual cycles, and every escape form. Check legacy rejection and unchanged scalar output. Run generated Rust with warnings denied in both overflow modes and compare with the offline oracle, including signed zero bits and NaN classification. Keep default tests SDK-independent.
+
+## CS2RS-020E mutation design
+
+Proposal for review only. Keep the CLI, scalar APIs, direct reads and v2 programs unchanged. Add a separate opt-in `arrays::v3::analyze_program` and `emit_program` for single-threaded host execution. Start from D5's class, signature and call restrictions. Accept stable, non-null, zero-based one-dimensional arrays of int, float, double and bool with scalar results. No new array creation, resizing, null/default, identity or equality, rebinding, array locals, escaping results, ref/out/in, covariance, partial views, pointers or concurrent access. C# array identity matters for shared storage even though source identity tests remain excluded.
+
+### Representation and caller contract
+
+Use `&[core::cell::Cell<T>]` throughout a v3 call graph, including inputs only read by a particular helper. All four element types are Copy. Forward the same shared handle in D5 slot order, even twice. Read with get and commit with set. Retain only a shared handle, signed index and copied scalar values across RHS calls. No mutable element reference, dynamic borrow guard, unsafe code, per-call allocation or buffer copy. A whole-buffer RefCell borrow held through an aliasing RHS could panic on a legal write. Never cache element values across calls except when the source captures the old value. Immutable lengths may be cached. Check each formal length fits i32 at each entry, including repeated and unused inputs.
+
+The caller supplies live Cell storage or borrows each distinct mutable buffer once using the safe adapter below. Reuse that exact view for every occurrence of the same C# object. Distinct objects must have disjoint storage. Partially overlapping views have no counterpart here and remain outside the caller contract. End the view's use before accessing the original buffer. No simultaneous ordinary references into that storage. A caller with only a shared plain slice cannot upgrade it. No synchronization or atomicity is implied. Cell is not Sync. This host ABI promises no GPU address-space mapping, kernel ABI, cross-thread visibility or device panic support.
+
+An exclusive alternative could admit only one array root and prohibit duplicating it across live formals, or require caller-proven disjoint roots plus transitive call-site analysis. It would reject Run below even though the program is safe and deterministic. Do not infer uniqueness from different parameter names or translate arbitrary formals to mutable slices.
+
+### Checked effects and ordering
+
+Use a private checked place with caller parameter ordinal, exact element type and one checked scalar-only int index. Keep receivers bare. Reuse D5 signatures and cycle checks, scalar flow, lazy branches and loop lowering. Provide versioned borrowed operation views for store, compound and prefix/postfix with place, operation, optional checked RHS and scalar result. Keep mutation metadata separate from v2 read and program call identities. Use private helper bindings with typed metadata for integration into the scalar tree. Emit inline Rust blocks at the original evaluation point using fresh names. Never implement compound operations as an eager helper taking the RHS by value.
+
+1. Resolve the receiver once and evaluate the signed index once, including side effects. Index evaluation faults stop everything. Feed its outgoing assignment state to the RHS. At each required bounds check, use checked usize conversion followed by safe indexing. No wrapping, clamping or speculative checks.
+2. Simple assignment evaluates and converts the RHS **before** checking the destination, even for negative indices. Save it in a temporary before calling set because Rust evaluates a method receiver first. On success return the stored value. An RHS fault wins over a bad destination. Initially require exact types, then separately verify existing scalar widening.
+3. Compound assignment checks bounds and copies the old element **before** the RHS. A bad index skips the RHS. Evaluate the RHS once, then compute from the saved old value even if another alias overwrote the cell. Commit once on success and yield the new value. Use existing matching numeric arithmetic including wrapping int operations, division and remainder failure rules. No implicit narrowing or bool arithmetic.
+4. Prefix and postfix updates check and read once, compute plus or minus one, then store once. Prefix yields the new value and postfix the old. Use typed floating one or wrapping int arithmetic. A failed check preserves index effects. Discard results for statements. Never roll back earlier writes on failure. Propagate flow only on normal completion, without assuming a skipped arm or zero-trip loop wrote anything.
+5. For calls, each argument finishes before the next starts. An earlier fault prevents later arguments and callee entry. Guarded operations stay lazy. Rust panics model termination only. Do not promise C# exception recovery or rollback.
+
+### Reproducible probes
+
+Run the C# block as Program.cs in a .NET 10 console project with `dotnet run -c Release`. Main is an external harness. Run the hand-written host equivalent with `rustc --edition=2024 -D warnings main.rs` and execute the binary. Neither block requires implementation of v3.
+
+```csharp
+using System;
+class Probe {
+    public static int Run(int[] a) => Mix(a, a);
+    public static int Mix(int[] a, int[] b) => a[0] += (b[0] = 5);
+    static void Main() {
+        int[] x = { 3 };
+        Console.WriteLine($"{Run(x)} {x[0]}");
+        foreach (int i in new[] { -1, 1 }) {
+            x[0] = 3;
+            try { x[i] = (x[0] = 5); }
+            catch (IndexOutOfRangeException) { Console.WriteLine($"simple {x[0]}"); }
+            x[0] = 3;
+            try { x[i] += (x[0] = 5); }
+            catch (IndexOutOfRangeException) { Console.WriteLine($"compound {x[0]}"); }
+            int j = i;
+            try { x[j++]++; }
+            catch (IndexOutOfRangeException) { Console.WriteLine($"update {j} {x[0]}"); }
+        }
+    }
+}
+```
+
+```rust
+use std::cell::Cell;
+fn mix(a: &[Cell<i32>], b: &[Cell<i32>]) -> i32 {
+    let old = a[0].get();
+    let rhs = { b[0].set(5); 5 };
+    let value = old.wrapping_add(rhs);
+    a[0].set(value);
+    value
+}
+fn main() {
+    let mut data = [3];
+    let x = Cell::from_mut(&mut data[..]).as_slice_of_cells();
+    println!("{} {}", mix(x, x), x[0].get());
+    assert_eq!(data, [8]);
+}
+```
+
+Observed locally with SDK 10.0.403 and rustc. Both printed `8 8`. For each bad index Roslyn printed `simple 5` then `compound 3`. The update lines were `update 0 3` and `update 2 3`. A distinct-buffer control starting at 3 and 9 must end at 8 and 5. Add a second helper that writes through one alias and returns a read through the other. Compare duplicate and distinct actuals across a forward call and a nested call.
+
+### Review and acceptance gates
+
+* E1 after model approval. Validate private places and exact-type simple stores. Test host adaptation, all four kinds, repeated aliases, empty inputs and name collisions. Reject writes in v2. Report unsupported shapes at the receiver or target and type errors at the index or RHS with existing UTF-8 ranges. Diagnose bool arithmetic at the operator. Keep public entry points closed.
+* E2 after E1. Add assignment values, nested same-class effects, compound operations and both updates. For x=[3,7] and i=0, `x[i++] = i` yields 1 and leaves [1,7]. From a fresh [3], `x[0]++ + ++x[0]` yields 8 and leaves [5]. Check wrapping extrema, signed zero and NaN classification, short-circuit guards, skipped updates and prior writes retained after failure.
+* E3 after E2 and API review. Gate public exposure on the offline Roslyn matrix and warning-denied generated Rust in both overflow modes. Compare returns and final buffers. Probe bad targets with runtime division by zero on the RHS. Expect division first for simple assignment and bounds first for compound. Check exact C# exception classes and specific Rust panic categories separately. Use isolated unwind-enabled tests with a narrowly scoped AssertUnwindSafe around Cell-only probes to inspect prior writes. Reject unrelated panics or compile failures. Keep default tests SDK-independent and rerun legacy CLI and API checks. Allocation and escaping require separate review.
