@@ -201,6 +201,12 @@ Separate from the program inventory, `analyze_array_method` and `emit_array_meth
         out,
         "\n### Read-only array forwarding\n\n`arrays::v2::analyze_program` and `emit_program` support one class of scalar-returning public static methods with at least one array input. Unqualified positional calls in expressions may forward bare matching array parameters repeatedly. Arguments run left to right. The callee checks each slice length. Calls inside indices, recursion, standalone calls and array results remain unsupported. See [forward.cs](../examples/forward.cs)."
     )?;
+    let cells = include_str!("cells.cs");
+    csharp_to_rust::arrays::v3::analyze_program(cells)?;
+    writeln!(
+        out,
+        "\n### Host element writes\n\n`arrays::v3::analyze_program` and `emit_program` use shared Cell slices in the program subset. Simple assignment supports scalar widening. Matching numeric elements support `+=`, `-=`, `*=`, `/=`, `%=` and prefix/postfix updates. Simple stores check bounds after the RHS. Compound stores capture the old value before the RHS. Use stable, non-null buffers on one host thread, reusing identical views for aliases. No GPU support, rebinding, allocation or array results. See [cells.cs](../examples/cells.cs) and the [caller contract](../README.md#mutate-arrays-on-a-single-host-thread)."
+    )?;
     Ok(out)
 }
 

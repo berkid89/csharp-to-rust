@@ -31,6 +31,7 @@ fn log(output: &Output) -> String {
 }
 
 mod arrays;
+mod mutations;
 
 fn project(name: &str) -> std::path::PathBuf {
     let dir =

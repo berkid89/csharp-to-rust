@@ -55,6 +55,7 @@ pub mod ir;
 /// Versioned read-only array APIs.
 pub mod arrays {
     pub mod v2;
+    pub mod v3;
 }
 
 /// Machine-readable diagnostic category, independent of the display wording.

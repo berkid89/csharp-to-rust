@@ -162,8 +162,9 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
 - [x] **CS2RS-020E2 | P3 | Done after E1 - Mutation expressions**
   - Verify nested alias writes, returned values, compound capture and updates against the E probes.
   - Private assignment results, scalar widening on simple stores, matching numeric compounds and prefix/postfix updates passed warning-denied execution in both overflow modes. Roslyn spot checks matched aliasing, update order, loop timing, rounding and signed zero. Mixed compounds and public mutation remain disabled.
-- [ ] **CS2RS-020E3 | P3 | Depends on E2 and API review - Host conformance**
+- [x] **CS2RS-020E3 | P3 | Done after E2 and API review - Host conformance**
   - Gate public exposure on offline Roslyn comparisons, fault order, final buffers and both Rust overflow modes.
+  - Exposed opaque v3 programs and typed mutation, parameter and call views after private Rust/Roslyn agreement. Verified 107 default tests and 12 doctests without dotnet on PATH, then all three offline suites. The mutation oracle checks values, buffers, aliases and failure order with warnings denied in both overflow modes. Single-threaded hosts only.
 - [ ] **CS2RS-020F | P3 | Design first | Depends on 020E - Allocation and escaping arrays**
   - Decide ownership, zero initialization, failure and return lifetimes. Leave jagged and multidimensional shapes for separate proposals.
 

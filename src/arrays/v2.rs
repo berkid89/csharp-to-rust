@@ -244,7 +244,7 @@ pub fn analyze_program(source: &str) -> Result<Program, Error> {
     check_program(source, false)
 }
 
-fn check_program(source: &str, cells: bool) -> Result<Program, Error> {
+pub(super) fn check_program(source: &str, cells: bool) -> Result<Program, Error> {
     let tree = crate::check::parse(source)?;
     let class = crate::features::method::single_class(tree.root_node())?;
     let headers = crate::features::arrays::program_headers(class, source)?;
@@ -292,6 +292,15 @@ fn check_body<'src>(
 pub fn emit_method(m: &Method) -> String {
     emit_body(m, false)
 }
+pub(super) fn emit_cells(program: &Program) -> String {
+    program
+        .methods
+        .iter()
+        .map(|m| emit_body(m, true))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn emit_body(m: &Method, cells: bool) -> String {
     let mut out = emit_header(
         &m.rust_name,

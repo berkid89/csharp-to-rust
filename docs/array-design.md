@@ -153,7 +153,7 @@ Reject wrong arity, named or optional arguments, ref/out/in, overloads, qualifie
 
 ## CS2RS-020E mutation design
 
-Host model approved at `1f29667`. E1 and E2 support internal stores, mutation values and updates. Public exposure awaits E3 review. Keep the CLI, scalar APIs, direct reads and v2 programs unchanged. Add a separate opt-in `arrays::v3::analyze_program` and `emit_program` for single-threaded host execution. Start from D5's class, signature and call restrictions. Accept stable, non-null, zero-based one-dimensional arrays of int, float, double and bool with scalar results. No new array creation, resizing, null/default, identity or equality, rebinding, array locals, escaping results, ref/out/in, covariance, partial views, pointers or concurrent access. C# array identity matters for shared storage even though source identity tests remain excluded.
+Host model approved at `1f29667`. E3 exposes checked host programs through `arrays::v3`. See [the executable fixture](../examples/cells.cs). Keep the CLI, scalar APIs, direct reads and v2 programs unchanged. Add a separate opt-in `arrays::v3::analyze_program` and `emit_program` for single-threaded host execution. Start from D5's class, signature and call restrictions. Accept stable, non-null, zero-based one-dimensional arrays of int, float, double and bool with scalar results. No new array creation, resizing, null/default, identity or equality, rebinding, array locals, escaping results, ref/out/in, covariance, partial views, pointers or concurrent access. C# array identity matters for shared storage even though source identity tests remain excluded.
 
 ### Representation and caller contract
 
@@ -175,7 +175,7 @@ Use a private checked place with caller parameter ordinal, exact element type an
 
 ### Reproducible probes
 
-Run the C# block as Program.cs in a .NET 10 console project with `dotnet run -c Release`. Main is an external harness. Run the hand-written host equivalent with `rustc --edition=2024 -D warnings main.rs` and execute the binary. Neither block requires implementation of v3.
+Run the C# block as Program.cs in a .NET 10 console project with `dotnet run -c Release`. Main is an external harness. Run the hand-written host equivalent with `rustc --edition=2024 -D warnings main.rs` and execute the binary. Both blocks can also run independently of v3.
 
 ```csharp
 using System;

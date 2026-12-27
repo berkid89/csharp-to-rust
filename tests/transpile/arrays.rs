@@ -468,3 +468,109 @@ fn checked_forwarding() {
         );
     }
 }
+
+#[test]
+fn host_program_views_and_execution() {
+    use csharp_to_rust::{
+        arrays::{v2, v3},
+        ir::{BinaryOp, Statement, UpdateOp},
+    };
+    let source = include_str!("../../examples/cells.cs");
+    assert!(v2::analyze_program(source).is_err());
+    assert!(csharp_to_rust::analyze_program(source).is_err());
+    let program = v3::analyze_program(source).unwrap();
+    assert_eq!(program.class_name(), "Cells");
+    let mut methods = program.methods();
+    let run = methods.next().unwrap();
+    assert_eq!(
+        run.parameters().next().unwrap().kind(),
+        v3::ParameterKind::Cells(PrimitiveType::I32)
+    );
+    let [Statement::Return(expr)] = run.body() else {
+        panic!()
+    };
+    let call = v3::call(expr).unwrap();
+    assert_eq!(call.target(), 1);
+    assert_eq!(call.arguments().len(), 2);
+    for arg in call.arguments() {
+        assert!(matches!(
+            arg,
+            v3::ArgumentRef::Slice {
+                caller_parameter: 0,
+                element: PrimitiveType::I32
+            }
+        ));
+    }
+    let mix = methods.next().unwrap();
+    let [Statement::Return(expr)] = mix.body() else {
+        panic!()
+    };
+    let cloned = expr.clone();
+    let op = v3::mutation(&cloned).unwrap();
+    assert!(v3::call(expr).is_none() && v3::read(expr).is_none());
+    assert_eq!(op.operation, v3::Operation::Compound(BinaryOp::Add));
+    assert_eq!(op.parameter, 0);
+    assert_eq!(op.index.ty(), PrimitiveType::I32);
+    assert_eq!(op.element, PrimitiveType::I32);
+    let mut rhs = op.rhs.unwrap();
+    while let csharp_to_rust::ir::ExprKind::Group(inner) = rhs.kind() {
+        rhs = inner;
+    }
+    let nested = v3::mutation(rhs).unwrap();
+    assert_eq!(nested.parameter, 1);
+    assert_eq!(nested.operation, v3::Operation::Assign);
+    let single = methods.find(|m| m.csharp_name() == "Single").unwrap();
+    let [Statement::Return(expr)] = single.body() else {
+        panic!()
+    };
+    let op = v3::mutation(expr).unwrap();
+    assert_eq!(op.operation, v3::Operation::Update(UpdateOp::PostIncrement));
+    assert!(op.rhs.is_none());
+    let rust = format!("#![deny(warnings)]\n{}", v3::emit_program(&program));
+    for checks in [true, false] {
+        super::check_rust_with_overflow(
+            "host_program",
+            &rust,
+            Some(
+                r#"
+let mut data=[3];
+let x=std::cell::Cell::from_mut(&mut data[..]).as_slice_of_cells();
+assert_eq!(run(x),8);
+assert_eq!(data,[8]);
+"#,
+            ),
+            checks,
+        );
+    }
+}
+
+#[test]
+fn host_program_rejects_unsupported_mutations() {
+    use csharp_to_rust::{ErrorCategory, arrays::v3};
+    for (statement, part) in [
+        ("f[0]+=1;", "1"),
+        ("a[0]*=1.5;", "1.5"),
+        ("a[true]=1;", "true"),
+        ("b[0]++;", "++"),
+    ] {
+        let source = format!(
+            "class C {{ public static int F(float[] f,int[] a,bool[] b) {{ {statement} return 0; }} }}"
+        );
+        let err = v3::analyze_program(&source).unwrap_err();
+        assert_eq!(err.category(), ErrorCategory::Type);
+        let span = err.span().unwrap();
+        assert_eq!(&source[span.start.byte..span.end.byte], part);
+    }
+    for body in [
+        "a=null;",
+        "a=new int[2];",
+        "a=b;",
+        "a[a[0]]=1;",
+        "a[0]=a==b?1:2;",
+        "a[0]=F(a,b);",
+    ] {
+        let source =
+            format!("class C {{ public static int F(int[] a,int[] b) {{ {body} return 0; }} }}");
+        assert!(v3::analyze_program(&source).is_err(), "{body}");
+    }
+}

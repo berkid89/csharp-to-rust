@@ -115,6 +115,29 @@ Use one class of distinct public static scalar-returning methods with at least o
 
 Inspect `program.methods()` in source order. For a checked call use `v2::call(expr)` and its `arguments()` iterator for full positional order. Legacy expression walkers see only scalar children. Target and caller parameter positions are zero-based. Local readers remain identifiable through `v2::read`.
 
+### Mutate arrays on a single host thread
+
+Use `arrays::v3` for [checked element writes](examples/cells.cs) in the v2 program subset.
+
+```rust
+use csharp_to_rust::arrays::v3;
+let program = v3::analyze_program(include_str!("examples/cells.cs")).unwrap();
+let rust = v3::emit_program(&program);
+```
+
+Every array formal takes a shared slice of cells, including inputs only read by a helper. For the emitted example, adapt caller-owned storage once per distinct array.
+
+```rust
+let mut data = [3];
+let x = std::cell::Cell::from_mut(&mut data[..]).as_slice_of_cells();
+assert_eq!(mix(x, x), 8);
+assert_eq!(data, [8]);
+```
+
+Reuse the same view for aliases and disjoint buffers for distinct arrays. Keep storage stable and non-null throughout the call chain. No partial overlaps, concurrent access or GPU ABI. Simple stores evaluate the RHS before checking destination bounds. Numeric compounds check and capture the old value first. Rust panics preserve earlier writes but do not implement C# exception recovery. Simple stores allow scalar widening. Compounds require matching numeric types. Rebinding, identity, allocation and array results remain unsupported.
+
+Inspect `v3::mutation(expr)` for the operation, zero-based parameter ordinal, element type, index and optional RHS. Use `v3::call` for ordered calls and `v3::read` for reads. The raw expression tree uses call nodes for these lowerings. The CLI and earlier APIs still reject element writes.
+
 ## Structured diagnostics
 
 Use `Error::category()` to distinguish `ErrorCategory::Syntax`, `Unsupported`, `Type` and `Other`. The enum is non-exhaustive. Parser failures, unsupported syntax nodes and type mismatches carry structured data. Some checks, including definite assignment and literal validation, still report `Other` without a span. `Error::feature_id()` identifies an unsupported C# grammar node when available, for example `invocation_expression`. The identifier describes the node kind and may cover several operators.
@@ -306,6 +329,9 @@ index, -1, length or maximum signed index) must throw `IndexOutOfRangeException`
 in C# and trigger the expected conversion or bounds panic in Rust. Compilation
 errors and unrelated failures fail the test. To run just this matrix, use
 `cargo test --locked --offline --test transpile differential::arrays -- --ignored`.
+
+The v3 mutation matrix compares return values, final buffers, duplicate aliases and fault order in both overflow modes. Run it alone with
+`cargo test --locked --offline --test transpile differential::mutations -- --ignored`.
 
 ### Publish
 
