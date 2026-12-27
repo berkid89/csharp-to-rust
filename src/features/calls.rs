@@ -9,13 +9,13 @@ use crate::check::{
     unsupported_expression,
 };
 use crate::features::types::coerce;
-use crate::ir::{Expr, ExprKind};
+use crate::ir::{Expr, ExprKind, ParameterKind};
 use crate::{Error, PrimitiveType};
 
 pub(crate) struct Target {
     pub index: usize,
     pub rust_name: String,
-    pub parameters: Vec<PrimitiveType>,
+    pub parameters: Vec<ParameterKind>,
     pub result: PrimitiveType,
 }
 
@@ -25,6 +25,61 @@ pub(crate) type Table = HashMap<String, Target>;
 pub(crate) struct Calls {
     pub table: Rc<Table>,
     pub targets: RefCell<HashSet<usize>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Targets {
+    table: Table,
+    used: HashSet<String>,
+}
+
+impl Targets {
+    pub(crate) fn register(
+        &mut self,
+        node: Node,
+        name: &str,
+        rust_name: &mut String,
+        parameters: Vec<ParameterKind>,
+        result: PrimitiveType,
+    ) -> Result<(), Error> {
+        if self.table.contains_key(name) {
+            return Err(Error::unsupported(
+                node,
+                format!(
+                    "duplicate or overloaded method '{name}' at {}",
+                    location(node)
+                ),
+            ));
+        }
+        let base = rust_name.clone();
+        let mut suffix = 2;
+        while !self.used.insert(rust_name.clone()) {
+            *rust_name = format!("{base}_{suffix}");
+            suffix += 1;
+        }
+        let index = self.table.len();
+        self.table.insert(
+            name.to_owned(),
+            Target {
+                index,
+                rust_name: rust_name.clone(),
+                parameters,
+                result,
+            },
+        );
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> Rc<Table> {
+        Rc::new(self.table)
+    }
+}
+
+pub(crate) fn resolve<'a>(scope: &'a Scope<'_>, name: &str) -> Option<&'a Target> {
+    if scope.lookup(name).is_some() || scope.array(name).is_some() {
+        return None;
+    }
+    scope.calls.table.get(name)
 }
 
 pub(crate) fn check_call<'src>(
@@ -53,10 +108,10 @@ pub(crate) fn check_call<'src>(
             .ok_or_else(unsupported)?,
     );
     let name = node_text(function, source);
-    if function.kind() != "identifier" || scope.lookup(name).is_some() {
+    if function.kind() != "identifier" {
         return Err(unsupported());
     }
-    let target = scope.calls.table.get(name).ok_or_else(unsupported)?;
+    let target = resolve(scope, name).ok_or_else(unsupported)?;
     if !statement && target.result == PrimitiveType::Unit {
         return Err(Error::type_error(
             node,
@@ -80,6 +135,9 @@ pub(crate) fn check_call<'src>(
     }
     let mut arguments = Vec::with_capacity(args.len());
     for (arg, &ty) in args.into_iter().zip(&target.parameters) {
+        let ParameterKind::Scalar(ty) = ty else {
+            return Err(unsupported());
+        };
         // Ref, out, in and named arguments also have non-expression tokens.
         let mut cursor = arg.walk();
         let mut parts = arg.children(&mut cursor).filter(|n| !n.is_extra());

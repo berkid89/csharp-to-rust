@@ -228,6 +228,42 @@ pub(crate) fn header<'tree, 'src>(
 ) -> Result<Header<'tree, 'src>, Error> {
     let class = single_class(root)?;
     let method = single_method(class)?;
+    method_header(class, method, source)
+}
+
+// Internal first pass until checked slice arguments and emission are ready.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn program_headers<'tree, 'src>(
+    class: Node<'tree>,
+    source: &'src str,
+) -> Result<Vec<Header<'tree, 'src>>, Error> {
+    let mut targets = crate::features::calls::Targets::default();
+    let mut headers = Vec::new();
+    let mut has_array = false;
+    for method in crate::features::method::declarations(class, false)? {
+        let mut h = method_header(class, method, source)?;
+        let kinds: Vec<_> = h.parameters.iter().map(ArrayParameter::kind).collect();
+        has_array |= kinds
+            .iter()
+            .any(|k| matches!(k, ParameterKind::ReadOnlyArray(_)));
+        targets.register(method, h.csharp_name, &mut h.rust_name, kinds, h.result)?;
+        headers.push(h);
+    }
+    if !has_array {
+        return Err("expected a read-only array parameter".to_string().into());
+    }
+    let table = targets.finish();
+    for h in &mut headers {
+        h.scope.calls.table = table.clone();
+    }
+    Ok(headers)
+}
+
+fn method_header<'tree, 'src>(
+    class: Node<'tree>,
+    method: Node<'tree>,
+    source: &'src str,
+) -> Result<Header<'tree, 'src>, Error> {
     reject_duplicate_modifiers(method, source)?;
     require_public_static(method, source)?;
     reject_method_extras(method)?;
@@ -392,6 +428,61 @@ pub(crate) fn emit(method: &ArrayMethod) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_targets_keep_source_order_and_reject_shadowing() {
+        use crate::features::calls::resolve;
+        use ParameterKind::{ReadOnlyArray, Scalar};
+        use PrimitiveType::{Bool, F32, F64, I32};
+        let source = "class C {
+            public static int Run(int[] a) => Pick(a,1,a,true);
+            public static int Pick(int[] x,int i,int[] y,bool ok)=>x[i];
+            public static double pick(float[] Pick,double Run)=>Run;
+            public static int Helper(int i)=>i;
+        }";
+        let tree = crate::check::parse(source).unwrap();
+        let headers = program_headers(single_class(tree.root_node()).unwrap(), source).unwrap();
+        let first = &headers[0].scope;
+        let target = resolve(first, "Pick").unwrap();
+        assert_eq!(target.index, 1);
+        assert_eq!(
+            target.parameters,
+            [
+                ReadOnlyArray(I32),
+                Scalar(I32),
+                ReadOnlyArray(I32),
+                Scalar(Bool)
+            ]
+        );
+        assert_eq!(target.rust_name, "pick");
+        let other = resolve(first, "pick").unwrap();
+        assert_eq!(other.rust_name, "pick_2");
+        assert_eq!(other.rust_name, headers[2].rust_name);
+        assert_eq!(other.parameters, [ReadOnlyArray(F32), Scalar(F64)]);
+        assert_eq!(other.result, F64);
+        assert_eq!(resolve(first, "Helper").unwrap().index, 3);
+        assert!(resolve(&headers[2].scope, "Pick").is_none());
+        assert!(resolve(&headers[2].scope, "Run").is_none());
+        assert!(crate::analyze_program(source).is_err());
+    }
+
+    #[test]
+    fn mixed_signatures_reject_unsupported_programs() {
+        for members in [
+            "public static int F(int[] a)=>1; public static int F(float[] a)=>2;",
+            "public static int F(int i)=>i;",
+            "public static void F(int[] a){}",
+            "public static int F(int[][] a)=>1;",
+            "public static int F(int[] a,int a)=>1;",
+        ] {
+            let source = format!("class C {{ {members} }}");
+            let tree = crate::check::parse(&source).unwrap();
+            assert!(
+                program_headers(single_class(tree.root_node()).unwrap(), &source).is_err(),
+                "{members}"
+            );
+        }
+    }
 
     #[test]
     fn header_keeps_receivers_out_of_scalar_flow() {

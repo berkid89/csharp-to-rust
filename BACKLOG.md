@@ -141,11 +141,12 @@ Run `cargo fmt` and `cargo run --locked --example feature_docs` before checking 
   - Extend the offline oracle across bool and floating reads, both short-circuit operators, ternaries, index side effects, while/for zero trips, continue updates, break and early return. Check skipped faults and evaluated negative and upper bounds independently. Require specific C# exceptions and Rust failures, never compile failures or unrelated crashes. Verify default tests without .NET.
   - Verified 96 default tests and 10 doctests without dotnet on PATH. Both offline suites passed with the SDK restored. The array oracle checks 60 bounds failures per overflow mode, including 12 v2 cases, with warnings denied. Same-type floating ternaries passed.
   - [x] Follow-up after `a00fcd6`. Reproduced Rust `unused_parens` for `first ? (double)a[i] : b[i]` with float and double inputs. Both arms now use return-value emission, preserving grouping inside casts and comparisons. The warning-denied regression and offline Roslyn checks cover lazy selection, signed zero, finite values, infinities and NaN classification in both overflow modes.
-- [x] **CS2RS-020D5 | P3 | Design drafted after D4, approval pending - Borrowed forwarding**
-  - Specify versioned program argument nodes, ordered shared reborrows and scalar evaluation. Require cases for duplicate aliases, forward calls, mixed argument side effects, first-fault order, exact element mismatch, recursion and escape rejection. No implementation until this separate design is approved. Mutation and allocation remain outside D1 through D5.
-  - [D5 proposal](docs/array-design.md#d5-review-proposal). Review the scalar child projection, program-only method view and expression-only call scope before D5a.
-- [ ] **CS2RS-020D5a | P3 | Requires D5 approval | Internal signatures**
+- [x] **CS2RS-020D5 | P3 | Design approved at 8218d84 - Borrowed forwarding**
+  - Specify versioned program argument nodes, ordered shared reborrows and scalar evaluation. Require cases for duplicate aliases, forward calls, mixed argument side effects, first-fault order, exact element mismatch, recursion and escape rejection. Implementation proceeds in D5a through D5c. Mutation and allocation remain outside D1 through D5.
+  - [D5 proposal](docs/array-design.md#d5-review-proposal). Approved the scalar child projection, program-only method view and expression-only call scope.
+- [x] **CS2RS-020D5a | P3 | Done after D5 approval | Internal signatures**
   - Collect mixed ordered signatures and resolve forward targets. Test source ordinals, shadowing, collisions and duplicate rejection. No public entry point.
+  - Verified 99 default tests, 10 doctests, both offline suites, formatting, generated docs, Clippy and CLI scalar success and array rejection. Mixed signatures remain internal.
 - [ ] **CS2RS-020D5b | P3 | Depends on D5a | Checked argument slots**
   - Check scalar flow, exact slice bindings and cycles. Test cloned slots, duplicate aliases, mismatches and escape rejection.
 - [ ] **CS2RS-020D5c | P3 | Depends on D5b | Program emission and conformance**

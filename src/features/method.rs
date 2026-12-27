@@ -10,7 +10,7 @@ use crate::check::{
     only_significant_child, significant_children,
 };
 use crate::features::attributes::method_attributes;
-use crate::features::calls::{Table, Target, reject_cycles};
+use crate::features::calls::{Targets, reject_cycles};
 use crate::features::names::rust_name;
 use crate::features::types::{coerce, map_type};
 use crate::ir::{Method, Parameter, Program, Statement};
@@ -102,7 +102,7 @@ pub(crate) fn reject_extra_class_syntax(class: Node) -> Result<(), Error> {
     Ok(())
 }
 
-fn declarations(class: Node, single: bool) -> Result<Vec<Node>, Error> {
+pub(crate) fn declarations(class: Node, single: bool) -> Result<Vec<Node>, Error> {
     let body = class.child_by_field_name("body").ok_or_else(|| {
         "expected one public static method, but the class has no body".to_string()
     })?;
@@ -156,8 +156,7 @@ pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error>
             .to_string()
             .into());
     }
-    let mut names = HashSet::new();
-    let mut used = HashSet::new();
+    let mut targets = Targets::default();
     let mut signatures = Vec::new();
     for node in nodes {
         reject_duplicate_modifiers(node, source)?;
@@ -168,45 +167,19 @@ pub(crate) fn check_methods(class: Node, source: &str) -> Result<Program, Error>
                 format!("method cannot have its class name at {}", location(node)),
             ));
         }
-        if !names.insert(sig.csharp_name.clone()) {
-            return Err(Error::unsupported(
-                node,
-                format!(
-                    "duplicate or overloaded method '{}' at {}",
-                    sig.csharp_name,
-                    location(node)
-                ),
-            ));
-        }
-        let base = sig.rust_name.clone();
-        let mut suffix = 2;
-        while !used.insert(sig.rust_name.clone()) {
-            sig.rust_name = format!("{base}_{suffix}");
-            suffix += 1;
-        }
+        targets.register(
+            node,
+            &sig.csharp_name,
+            &mut sig.rust_name,
+            sig.parameters
+                .iter()
+                .map(|p| crate::ir::ParameterKind::Scalar(p.primitive_type()))
+                .collect(),
+            sig.return_type,
+        )?;
         signatures.push(sig);
     }
-    let table = std::rc::Rc::new(
-        signatures
-            .iter()
-            .enumerate()
-            .map(|(index, sig)| {
-                (
-                    sig.csharp_name.clone(),
-                    Target {
-                        index,
-                        rust_name: sig.rust_name.clone(),
-                        parameters: sig
-                            .parameters
-                            .iter()
-                            .map(Parameter::primitive_type)
-                            .collect(),
-                        result: sig.return_type,
-                    },
-                )
-            })
-            .collect::<Table>(),
-    );
+    let table = targets.finish();
     let mut methods = Vec::with_capacity(signatures.len());
     let mut edges = Vec::with_capacity(signatures.len());
     for mut sig in signatures {
